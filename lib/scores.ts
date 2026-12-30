@@ -12,11 +12,33 @@ export interface ScoreWithUsername extends Score {
   country?: string;
 }
 
+const localKey = "night-drive-scores";
+
+function localScores(): ScoreWithUsername[] {
+  try { return JSON.parse(localStorage.getItem(localKey) || "[]"); }
+  catch { return []; }
+}
+
+function localTop(limit: number, days = Infinity) {
+  const since = Date.now() - days * 86400000;
+  const best = new Map<string, ScoreWithUsername>();
+  for (const entry of localScores()) {
+    if (Date.parse(entry.created_at) >= since && entry.score > (best.get(entry.username)?.score ?? -1))
+      best.set(entry.username, entry);
+  }
+  return [...best.values()].sort((a,b) => b.score - a.score).slice(0, limit);
+}
+
 /**
  * Saves a game score for a user
  */
 export async function saveScore(username: string, score: number): Promise<{ success: boolean; error?: string }> {
   try {
+    if (!supabase) {
+      const entry = {id: String(Date.now()), user_id: username, username, score, created_at: new Date().toISOString()};
+      localStorage.setItem(localKey, JSON.stringify([entry,...localScores()].slice(0,1000)));
+      return {success: true};
+    }
     // First, get the user_id from the username
     const { data: userData, error: userError } = await supabase.from("users").select("id").eq("username", username).single();
 
@@ -44,6 +66,7 @@ export async function saveScore(username: string, score: number): Promise<{ succ
  * Gets all scores for a specific user, ordered by date (newest first)
  */
 export async function getUserScores(username: string, limit = 10): Promise<Score[]> {
+  if (!supabase) return localScores().filter(row => row.username === username).slice(0,limit);
   try {
     // Get user_id from username
     const { data: userData, error: userError } = await supabase.from("users").select("id").eq("username", username).single();
@@ -72,6 +95,7 @@ export async function getUserScores(username: string, limit = 10): Promise<Score
  * Gets the highest score for a specific user
  */
 export async function getUserHighScore(username: string): Promise<number> {
+  if (!supabase) return localTop(Infinity).find(row => row.username === username)?.score ?? 0;
   try {
     // Get user_id from username
     const { data: userData, error: userError } = await supabase.from("users").select("id").eq("username", username).single();
@@ -98,6 +122,7 @@ export async function getUserHighScore(username: string): Promise<number> {
  * Gets user's rank based on their highest score
  */
 export async function getUserRank(username: string): Promise<number> {
+  if (!supabase) return localTop(Infinity).findIndex(row => row.username === username) + 1;
   try {
     // Get user's highest score
     const highScore = await getUserHighScore(username);
@@ -132,6 +157,7 @@ export async function getUserRank(username: string): Promise<number> {
  * - Performs all filtering and sorting in the database (efficient)
  */
 export async function getTopScores(limit: number = 100): Promise<ScoreWithUsername[]> {
+  if (!supabase) return localTop(limit);
   try {
     // Call the database function which returns pre-joined and filtered results
     const { data, error } = await supabase.rpc("get_top_scores", { score_limit: limit });
@@ -167,6 +193,7 @@ export async function getTopScores(limit: number = 100): Promise<ScoreWithUserna
  * - Performs all filtering and sorting in the database (efficient)
  */
 export async function getTopScoresWeekly(limit: number = 100): Promise<ScoreWithUsername[]> {
+  if (!supabase) return localTop(limit,7);
   try {
     // Call the database function which returns pre-joined and filtered results
     const { data, error } = await supabase.rpc("get_top_scores_weekly", { score_limit: limit });
@@ -200,6 +227,7 @@ export async function getTopScoresWeekly(limit: number = 100): Promise<ScoreWith
  * - Performs all filtering and sorting in the database (efficient)
  */
 export async function getTopScoresMonthly(limit: number = 100): Promise<ScoreWithUsername[]> {
+  if (!supabase) return localTop(limit,30);
   try {
     // Call the database function which returns pre-joined and filtered results
     const { data, error } = await supabase.rpc("get_top_scores_monthly", { score_limit: limit });
@@ -233,6 +261,7 @@ export async function getTopScoresMonthly(limit: number = 100): Promise<ScoreWit
  * - Performs all filtering and sorting in the database (efficient)
  */
 export async function getTopScoresDaily(limit: number = 100): Promise<ScoreWithUsername[]> {
+  if (!supabase) return localTop(limit,1);
   try {
     // Call the database function which returns pre-joined and filtered results
     const { data, error } = await supabase.rpc("get_top_scores_daily", { score_limit: limit });

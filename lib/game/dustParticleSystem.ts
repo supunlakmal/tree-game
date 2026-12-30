@@ -29,7 +29,7 @@ export class DustParticleSystem {
       depthWrite: false,
       blending: THREE.NormalBlending,
       uniforms: {
-        uColor: { value: new THREE.Color(0xe1e5f2) },
+        uColor: { value: new THREE.Color(0xe99368) },
       },
       vertexShader: `
         attribute float aSize;
@@ -48,7 +48,7 @@ export class DustParticleSystem {
         void main() {
           float dist = length(gl_PointCoord - vec2(0.5));
           if (dist > 0.5) discard;
-          float alpha = smoothstep(0.5, 0.0, dist) * vAlpha;
+          float alpha = (1.0 - smoothstep(0.0, 0.5, dist)) * vAlpha;
           gl_FragColor = vec4(uColor, alpha);
         }
       `,
@@ -114,13 +114,13 @@ export class DustParticleSystem {
     this.ages[index] = 0;
     this.lifetimes[index] = THREE.MathUtils.randFloat(0.7, 1.5);
 
-    const startSize = THREE.MathUtils.randFloat(16, 32);
+    const startSize = THREE.MathUtils.randFloat(3, 8);
     const endSize = startSize * THREE.MathUtils.randFloat(0.35, 0.6);
     this.startSizes[index] = startSize;
     this.endSizes[index] = endSize;
     this.sizes[index] = startSize;
 
-    const startAlpha = THREE.MathUtils.randFloat(0.55, 0.85);
+    const startAlpha = THREE.MathUtils.randFloat(0.14, 0.35);
     this.startAlphas[index] = startAlpha;
     this.alphas[index] = startAlpha;
   }

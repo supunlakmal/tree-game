@@ -1,5 +1,6 @@
 import * as THREE from "three";
 
+import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
 import { CAR_SURFACE_OFFSET, PLANET_RADIUS } from "./config";
 import { DustParticleSystem } from "./dustParticleSystem";
 
@@ -18,11 +19,14 @@ export class Car extends THREE.Object3D {
   speed = 0;
   angle = 0;
   steering = 0;
-  lightsOn = true;
+  private chassis = new THREE.Group();
+  private brake = new THREE.PointLight(0xff1308, 38, 17, 1.7);
+  private reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)")
+    .matches;
   readonly lights: THREE.SpotLight[] = [];
 
   private readonly wheels: THREE.Mesh[] = [];
-  private readonly emitterOffset = new THREE.Vector3(-12, 0, -4);
+  private readonly emitterOffset = new THREE.Vector3(-11, 0, -1);
   private readonly emitterWorld = new THREE.Vector3();
   private readonly emitterBackward = new THREE.Vector3();
   private readonly forward = new THREE.Vector3();
@@ -33,26 +37,9 @@ export class Car extends THREE.Object3D {
   private readonly worldUp: THREE.Vector3;
   private readonly dustEmitter?: DustParticleSystem;
 
-  constructor(
-    private readonly options: CarOptions,
-    private readonly carGeometry = new THREE.BoxGeometry(20, 10, 3),
-    private readonly carMaterial = new THREE.MeshPhongMaterial({
-      color: 0xb74242,
-      shininess: 100,
-      emissive: 0xff0000,
-      emissiveIntensity: 0.6,
-    }),
-    private readonly carTopGeometry = new THREE.BoxGeometry(12, 8, 5),
-    private readonly carTopMaterial = new THREE.MeshPhongMaterial({
-      color: 0xb74242,
-      shininess: 100,
-      emissive: 0x990000,
-      emissiveIntensity: 0.7,
-    }),
-    private readonly wheelGeometry = new THREE.CylinderGeometry(3, 3, 1, 6),
-    private readonly wheelMaterial = new THREE.MeshBasicMaterial({ color: 0x000000 })
-  ) {
+  constructor(private readonly options: CarOptions) {
     super();
+    this.add(this.chassis);
 
     this.worldUp = options.worldUp ?? defaultWorldUp;
     this.dustEmitter = options.dustEmitter;
@@ -69,7 +56,7 @@ export class Car extends THREE.Object3D {
 
   update(delta: number) {
     const { keyState, planetGroup, camera } = this.options;
-    const deltaFactor = delta > 0 ? Math.min(delta * 60, 2.5) : 1;
+    const deltaFactor = delta * 60;
     const steerPower = 0.0008 * deltaFactor;
 
     const maxSteering = 0.01;
@@ -90,20 +77,31 @@ export class Car extends THREE.Object3D {
       this.speed *= Math.pow(0.96, deltaFactor);
     }
 
-    this.speed *= 1 - Math.abs(this.steering / 2);
+    this.speed =
+      THREE.MathUtils.clamp(this.speed, -1.5, 3) *
+      Math.pow(1 - Math.abs(this.steering / 2), deltaFactor);
+    this.brake.intensity = keyState[40] || keyState[83] ? 150 : 38;
+    this.chassis.rotation.x = this.reducedMotion
+      ? 0
+      : -this.steering * this.speed * 1.6;
     this.angle += this.steering * this.speed * deltaFactor;
 
-    this.forward.set(Math.cos(this.angle), -Math.sin(this.angle), 0).normalize();
+    this.forward
+      .set(Math.cos(this.angle), -Math.sin(this.angle), 0)
+      .normalize();
 
     this.wheels.forEach((wheel) => {
-      wheel.rotation.y += 0.1 * this.speed * deltaFactor;
+      wheel.rotation.y += (this.speed * deltaFactor) / 2.65;
     });
 
     const rotationAmount = (this.speed / PLANET_RADIUS) * deltaFactor;
     if (Math.abs(rotationAmount) > 1e-5) {
       this.rotationAxis.copy(this.forward).cross(this.worldUp);
       if (this.rotationAxis.lengthSq() > 1e-8) {
-        planetGroup.rotateOnWorldAxis(this.rotationAxis.normalize(), rotationAmount);
+        planetGroup.rotateOnWorldAxis(
+          this.rotationAxis.normalize(),
+          rotationAmount,
+        );
       }
     }
 
@@ -113,7 +111,13 @@ export class Car extends THREE.Object3D {
       this.emitterWorld.copy(this.emitterOffset);
       this.localToWorld(this.emitterWorld);
       this.emitterBackward.copy(this.forward).multiplyScalar(-1);
-      this.dustEmitter.update(delta, this.emitterWorld, this.emitterBackward, this.worldUp, this.speed);
+      this.dustEmitter.update(
+        delta,
+        this.emitterWorld,
+        this.emitterBackward,
+        this.worldUp,
+        this.speed,
+      );
     }
 
     this.lights.forEach((light) => {
@@ -122,64 +126,125 @@ export class Car extends THREE.Object3D {
 
     this.desiredCameraPosition
       .copy(this.position)
-      .add(this.forward.clone().multiplyScalar(-80))
-      .addScaledVector(this.worldUp, 45);
-    camera.position.lerp(this.desiredCameraPosition, 0.08);
+      .addScaledVector(
+        this.forward,
+        -43 - (this.reducedMotion ? 0 : Math.abs(this.speed) * 2),
+      )
+      .addScaledVector(this.worldUp, 15);
+    camera.position.lerp(this.desiredCameraPosition, 1 - Math.exp(-9 * delta));
 
-    this.lookTarget.copy(this.position).addScaledVector(this.forward, 60);
+    this.lookTarget.copy(this.position).addScaledVector(this.forward, 95);
     camera.lookAt(this.lookTarget);
   }
 
   private createBody() {
-    const body = new THREE.Mesh(this.carGeometry, this.carMaterial);
-    body.castShadow = true;
-    body.receiveShadow = true;
-    this.add(body);
-
-    const top = new THREE.Mesh(this.carTopGeometry, this.carTopMaterial);
-    top.position.x -= 2;
-    top.position.z += 3.5;
-    top.castShadow = true;
-    top.receiveShadow = true;
-    this.add(top);
+    const paint = new THREE.MeshPhongMaterial({
+      color: 0xc9d5e3,
+      specular: 0xffffff,
+      shininess: 32,
+    });
+    const black = new THREE.MeshPhongMaterial({
+      color: 0x111521,
+      shininess: 60,
+    });
+    const glass = new THREE.MeshPhongMaterial({
+      color: 0x162038,
+      specular: 0x91adff,
+      shininess: 18,
+    });
+    const box = (
+      x: number,
+      y: number,
+      z: number,
+      l: number,
+      w: number,
+      h: number,
+      material: THREE.Material,
+      r = 0.18,
+    ) => {
+      const mesh = new THREE.Mesh(
+        new RoundedBoxGeometry(l, w, h, 2, r),
+        material,
+      );
+      mesh.position.set(x, y, z);
+      this.chassis.add(mesh);
+      return mesh;
+    };
+    box(0, 0, 0, 23, 11, 4.4, paint, 1.2);
+    box(0, 0, -2, 23.1, 11.1, 0.8, black);
+    box(-0.8, 0, 2.6, 12, 9.8, 4.8, glass, 1.8);
+    box(-1, 0, 5, 8.1, 8.2, 0.42, paint);
+    box(-11.45, 0, 0.65, 0.3, 10.3, 1.9, black);
+    box(-11.55, 0, -1, 0.22, 2.8, 0.95, black);
+    box(-10, 0, 4.1, 1.9, 12.3, 0.42, black);
+    const red = new THREE.MeshBasicMaterial({ color: 0xff1e0b });
+    const led = new THREE.MeshBasicMaterial({ color: 0xfff0c1 });
+    const ring = new THREE.TorusGeometry(0.6, 0.19, 8, 24);
+    for (const side of [-1, 1]) {
+      box(-10, side * 3.5, 3, 0.8, 0.25, 2, black);
+      box(3, side * 5.7, 2.5, 1, 1.6, 0.8, paint);
+      box(11.4, side * 3.7, 0.7, 0.3, 2.6, 0.8, led);
+      for (const y of [2.36, 4.05]) {
+        const lamp = new THREE.Mesh(ring, red);
+        lamp.rotation.y = Math.PI / 2;
+        lamp.position.set(-11.7, y * side, 0.65);
+        this.chassis.add(lamp);
+        const core = new THREE.Mesh(new THREE.CircleGeometry(0.33, 16), led);
+        core.rotation.y = -Math.PI / 2;
+        core.position.set(-11.72, y * side, 0.65);
+        this.chassis.add(core);
+      }
+    }
+    this.brake.position.set(-13, 0, -0.6);
+    this.add(this.brake);
+    // Soft contact shadow follows the car without a shadow map pass.
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = 64;
+    const ctx = canvas.getContext("2d")!;
+    const fade = ctx.createRadialGradient(32, 32, 12, 32, 32, 32);
+    fade.addColorStop(0, "#000");
+    fade.addColorStop(1, "#0000");
+    ctx.fillStyle = fade;
+    ctx.fillRect(0, 0, 64, 64);
+    const shadow = new THREE.Mesh(
+      new THREE.PlaneGeometry(36, 21),
+      new THREE.MeshBasicMaterial({
+        map: new THREE.CanvasTexture(canvas),
+        transparent: true,
+        depthWrite: false,
+      }),
+    );
+    shadow.position.z = -3.94;
+    this.add(shadow);
   }
 
   private createWheels() {
-    this.wheels.push(
-      ...Array.from({ length: 4 }, (_, i) => {
-        const wheel = new THREE.Mesh(this.wheelGeometry, this.wheelMaterial);
-        wheel.position.y = i < 2 ? 6 : -6;
-        wheel.position.x = i % 2 ? 6 : -6;
-        wheel.position.z = -3;
+    const rubber = new THREE.MeshPhongMaterial({ color: 0x090912 });
+    const alloy = new THREE.MeshPhongMaterial({ color: 0x697382 });
+    const tire = new THREE.CylinderGeometry(2.65, 2.65, 2, 24);
+    for (const side of [-1, 1])
+      for (const x of [-7, 7]) {
+        const wheel = new THREE.Mesh(tire, rubber);
+        wheel.position.set(x, side * 5, -1.35);
+        for (let i = 0; i < 3; i++) {
+          const spoke = new THREE.Mesh(
+            new THREE.BoxGeometry(3.65, 0.15, 0.35),
+            alloy,
+          );
+          spoke.position.y = side * 1.04;
+          spoke.rotation.y = (i * Math.PI) / 3;
+          wheel.add(spoke);
+        }
         this.add(wheel);
-        return wheel;
-      })
-    );
+        this.wheels.push(wheel);
+      }
   }
 
   private createLights() {
-    this.lights.push(
-      ...Array.from({ length: 2 }, (_, i) => {
-        const light = new THREE.SpotLight(0xffffff, 800);
-        light.position.x = 11;
-        light.position.y = i < 1 ? -3 : 3;
-        light.position.z = -3;
-        light.angle = Math.PI / 3.5;
-        light.penumbra = 0.5;
-        light.decay = 1.5;
-        light.distance = 600;
-        light.castShadow = true;
-        light.shadow.mapSize.width = 512;
-        light.shadow.mapSize.height = 512;
-        (light.shadow.camera as THREE.PerspectiveCamera).near = 1;
-        (light.shadow.camera as THREE.PerspectiveCamera).far = 600;
-        (light.shadow.camera as THREE.PerspectiveCamera).fov = 40;
-        light.target.position.y = i < 1 ? -0.5 : 0.5;
-        light.target.position.x = 35;
-        this.add(light.target);
-        this.add(light);
-        return light;
-      })
-    );
+    const beam = new THREE.SpotLight(0xffefd6, 4400, 235, 0.59, 0.78, 1.35);
+    beam.position.set(11, 0, 1);
+    beam.target.position.set(60, 0, -5);
+    this.add(beam, beam.target);
+    this.lights.push(beam);
   }
 }

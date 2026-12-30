@@ -1,40 +1,67 @@
 "use client";
 
-import { useEffect } from "react";
-import { useRouter } from "next/navigation";
+import { useRef } from "react";
 import UsernameForm from "@/components/UsernameForm";
 import Leaderboard from "@/components/Leaderboard";
-import { getStoredUsername } from "@/lib/auth";
+import { supabase } from "@/lib/supabase";
 
 export default function Home() {
-  const router = useRouter();
-
-  // Redirect to game if already logged in
-  useEffect(() => {
-    const username = getStoredUsername();
-    if (username) {
-      router.push("/game");
-    }
-  }, [router]);
-
+  const board = useRef<HTMLDialogElement>(null);
   return (
-    <div className="landing-container">
-      <div className="landing-background"></div>
-      <div className="landing-overlay"></div>
-      <div className="landing-shell">
-        <header className="landing-hero">
-          <div className="landing-logo">Night Drive</div>
-          <p className="landing-tagline">Race sunsets, dodge dunes, climb the leaderboard.</p>
-        </header>
-        <div className="landing-content">
-          <section className="landing-pane landing-pane--form">
-            <UsernameForm />
-          </section>
-          <section className="landing-pane landing-pane--leaderboard">
-            <Leaderboard />
-          </section>
-        </div>
-      </div>
-    </div>
+    <main className="menu">
+      <header>
+        <span className="brand">
+          <i /> Night Drive
+        </span>
+        <button
+          className="secondary"
+          onClick={() => board.current?.showModal()}
+        >
+          <svg
+            width="19"
+            height="19"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.8"
+            aria-hidden
+          >
+            <path d="M6 3h12v6a6 6 0 0 1-12 0zM6 5H2q0 6 5 6m11-6h4q0 6-5 6m-5 4v5m-5 1h10" />
+          </svg>{" "}
+          Leaderboard
+        </button>
+      </header>
+      <section>
+        <div className="kicker">Time attack</div>
+        <h1>
+          Night
+          <br />
+          <em>Drive</em>
+        </h1>
+        <p>
+          Smash as many palms as you can in <strong>2 minutes.</strong>
+        </p>
+        <UsernameForm />
+      </section>
+      <footer>
+        <span>
+          <kbd>W A S D</kbd> or <kbd>← ↑ ↓ →</kbd> Drive
+        </span>
+        <span>
+          <kbd>Esc</kbd> Pause
+        </span>
+      </footer>
+      <dialog ref={board}>
+        <button
+          aria-label="Close leaderboard"
+          className="close"
+          onClick={() => board.current?.close()}
+        >
+          ×
+        </button>
+        <Leaderboard />
+        {!supabase && <small>Scores on this device</small>}
+      </dialog>
+    </main>
   );
 }

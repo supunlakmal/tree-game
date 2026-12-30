@@ -12,6 +12,7 @@ export default function Leaderboard() {
   const [activeTab, setActiveTab] = useState<LeaderboardTab>("daily");
 
   useEffect(() => {
+    let current = true;
     async function fetchScores() {
       setLoading(true);
       let topScores: ScoreWithUsername[] = [];
@@ -32,11 +33,13 @@ export default function Leaderboard() {
           break;
       }
 
+      if (!current) return;
       setScores(topScores);
       setLoading(false);
     }
 
     fetchScores();
+    return () => { current = false; };
   }, [activeTab]);
 
   const getRankEmoji = (rank: number) => {
@@ -68,7 +71,6 @@ export default function Leaderboard() {
   return (
     <div className="leaderboard-container">
       <div className="leaderboard-header">
-        <span className="leaderboard-icon">🏆</span>
         <h2 className="leaderboard-title">Leaderboard</h2>
       </div>
 

@@ -29,6 +29,7 @@ export function validateUsername(username: string): { valid: boolean; error?: st
  * Checks if username already exists in the database
  */
 export async function checkUsernameExists(username: string): Promise<boolean> {
+  if (!supabase) return false
   try {
     const { data, error } = await supabase
       .from('users')
@@ -55,6 +56,7 @@ export async function checkUsernameExists(username: string): Promise<boolean> {
  * Creates a new user in the database
  */
 export async function createUser(username: string): Promise<{ success: boolean; error?: string }> {
+  if (!supabase) return { success: true }
   try {
     const { error } = await supabase
       .from('users')
@@ -84,6 +86,7 @@ export async function createUser(username: string): Promise<{ success: boolean; 
  * @param country - Optional 2-letter country code (e.g., "US", "GB")
  */
 export async function loginOrRegister(username: string, country?: string | null): Promise<{ success: boolean; error?: string }> {
+  if (!supabase) return { success: true }
   try {
     const trimmed = username.trim()
 
@@ -129,6 +132,7 @@ export async function loginOrRegister(username: string, country?: string | null)
  * Updates user's country if not already set
  */
 export async function updateUserCountry(username: string, country: string): Promise<void> {
+  if (!supabase) return 
   try {
     // Only update if country is not already set
     const { data: userData } = await supabase
@@ -155,6 +159,7 @@ export async function updateUserCountry(username: string, country: string): Prom
  * Updates the last_played timestamp for a user
  */
 export async function updateLastPlayed(username: string): Promise<void> {
+  if (!supabase) return 
   try {
     await supabase
       .from('users')
