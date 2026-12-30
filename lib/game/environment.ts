@@ -7,7 +7,7 @@ import {
 } from "./config";
 import { createNightSkyTexture, createNoiseMap } from "./noise";
 
-export function createPlanetSurface() {
+export function createPlanetSurface(color: number) {
   const noise = createNoiseMap();
   const ground = new THREE.Mesh(
     new THREE.SphereGeometry(
@@ -16,7 +16,7 @@ export function createPlanetSurface() {
       PLANET_SEGMENTS,
     ),
     new THREE.MeshPhongMaterial({
-      color: 0x725059,
+      color,
       map: noise,
       bumpMap: noise,
       bumpScale: 0.22,
@@ -28,11 +28,11 @@ export function createPlanetSurface() {
   return ground;
 }
 
-export function createSkyDome() {
+export function createSkyDome(world: number) {
   const dome = new THREE.Mesh(
     new THREE.SphereGeometry(PLANET_RADIUS * 4, 64, 32),
     new THREE.MeshBasicMaterial({
-      map: createNightSkyTexture(),
+      map: createNightSkyTexture(world),
       side: THREE.BackSide,
       fog: false,
       depthWrite: false,
@@ -123,7 +123,10 @@ export class PalmField extends THREE.InstancedMesh {
   private sway = new THREE.Matrix4();
   private transform = new THREE.Matrix4();
 
-  constructor() {
+  gold = 0;
+  private normalColor = new THREE.Color(0xffffff);
+  private goldColor = new THREE.Color(7, 3, 0.08);
+  constructor(world: number) {
     super(
       palmGeometry(),
       new THREE.MeshLambertMaterial({
@@ -135,46 +138,59 @@ export class PalmField extends THREE.InstancedMesh {
     this.castShadow = true;
     this.frustumCulled = false;
     this.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    let seed = 1527 + world;
+    const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
     for (let i = 0; i < TREE_COUNT; i++) {
       const tree = new THREE.Object3D();
-      const normal = new THREE.Vector3().randomDirection();
+      const normal = new THREE.Vector3().setFromSphericalCoords(
+        1,
+        Math.acos(2 * random() - 1),
+        random() * 2 * Math.PI,
+      );
+      tree.userData.gold = i === 1 || (i >= 5 && random() < 0.075);
       if (i < 5)
         normal
           .set(
-            [110, 220, 122, 85, 175][i],
-            [0, 48, -63, 59, -112][i],
+            [110, 225, 122, 85, 175][i],
+            [0, 0, -63, 59, -112][i],
             PLANET_RADIUS,
           )
           .normalize();
       if (normal.z > 0.998) continue;
       tree.position.copy(normal).multiplyScalar(PLANET_RADIUS);
       tree.quaternion.setFromUnitVectors(up, normal);
-      tree.rotateZ(Math.random() * Math.PI * 2);
-      tree.scale.setScalar(0.62 + Math.random() * 0.63);
+      tree.rotateZ(random() * Math.PI * 2);
+      tree.scale.setScalar(0.62 + random() * 0.63);
       tree.updateMatrix();
       this.trees.push(tree);
     }
   }
 
-  update(planet: THREE.Group, time: number) {
+  update(planet: THREE.Group, time: number, radius = COLLISION_THRESHOLD) {
     // Transform the driver once, keeping all tree positions in planet space.
     this.localDriver
       .copy(up)
       .multiplyScalar(PLANET_RADIUS)
       .applyQuaternion(this.inverse.copy(planet.quaternion).invert());
     this.count = 0;
+    this.gold = 0;
     let hits = 0;
     for (let i = this.trees.length - 1; i >= 0; i--) {
       const tree = this.trees[i];
       const distance = tree.position.distanceToSquared(this.localDriver);
       if (distance > 515 * 515) continue;
-      if (distance < COLLISION_THRESHOLD ** 2) {
+      if (distance < radius ** 2) {
         this.falling.push({ tree, start: time });
         this.trees.splice(i, 1);
+        if (tree.userData.gold) this.gold++;
         hits++;
         continue;
       }
       this.sway.makeRotationY(0.036 * Math.sin(time * 1.6 + tree.position.x));
+      this.setColorAt(
+        this.count,
+        tree.userData.gold ? this.goldColor : this.normalColor,
+      );
       this.setMatrixAt(
         this.count++,
         this.transform.multiplyMatrices(tree.matrix, this.sway),
@@ -190,12 +206,17 @@ export class PalmField extends THREE.InstancedMesh {
       this.sway
         .makeRotationY(t * 1.75)
         .scale(this.fallScale.setScalar(1 - t * t));
+      this.setColorAt(
+        this.count,
+        tree.userData.gold ? this.goldColor : this.normalColor,
+      );
       this.setMatrixAt(
         this.count++,
         this.transform.multiplyMatrices(tree.matrix, this.sway),
       );
     }
     this.instanceMatrix.needsUpdate = true;
+    if (this.instanceColor) this.instanceColor.needsUpdate = true;
     return hits;
   }
 }

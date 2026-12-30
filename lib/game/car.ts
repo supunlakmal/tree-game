@@ -5,6 +5,8 @@ import { CAR_SURFACE_OFFSET, PLANET_RADIUS } from "./config";
 import { DustParticleSystem } from "./dustParticleSystem";
 
 export interface CarOptions {
+  paint: string;
+  model: number;
   camera: THREE.PerspectiveCamera;
   planetGroup: THREE.Group;
   keyState: Record<number, boolean>;
@@ -16,6 +18,12 @@ const defaultWorldUp = new THREE.Vector3(0, 0, 1);
 
 export class Car extends THREE.Object3D {
   maxSpeed = 3;
+  boost = false;
+  jumpHeight = 0;
+  private jets = new THREE.Group();
+  get drifting() {
+    return Math.abs(this.steering) > 0.006 && Math.abs(this.speed) > 1.7;
+  }
   speed = 0;
   angle = 0;
   steering = 0;
@@ -46,6 +54,27 @@ export class Car extends THREE.Object3D {
 
     this.createBody();
     this.createWheels();
+    const flame = new THREE.MeshBasicMaterial({
+      color: 0x3cd9ff,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      transparent: true,
+      opacity: 0.6,
+    });
+    for (const y of [-3.7, 3.7]) {
+      const jet = new THREE.Mesh(new THREE.ConeGeometry(0.62, 6, 10), flame);
+      jet.rotation.z = Math.PI / 2;
+      jet.position.set(-15, y, -1.8);
+      const core = new THREE.Mesh(
+        new THREE.ConeGeometry(0.34, 3.6, 8),
+        new THREE.MeshBasicMaterial({ color: 0xcfffff }),
+      );
+      core.rotation.z = Math.PI / 2;
+      core.position.set(-13.5, y, -1.8);
+      this.jets.add(jet, core);
+    }
+    this.jets.visible = false;
+    this.add(this.jets);
     this.createLights();
 
     this.castShadow = true;
@@ -77,9 +106,18 @@ export class Car extends THREE.Object3D {
       this.speed *= Math.pow(0.96, deltaFactor);
     }
 
+    this.position.z = PLANET_RADIUS + CAR_SURFACE_OFFSET + this.jumpHeight;
+    this.jets.visible = this.boost && !!(keyState[38] || keyState[87]);
+    if (this.boost) {
+      this.jets.scale.x = 0.95 + Math.random() * 0.12;
+      if (keyState[38] || keyState[87]) this.speed += 0.18 * deltaFactor;
+    }
     this.speed =
-      THREE.MathUtils.clamp(this.speed, -this.maxSpeed / 2, this.maxSpeed) *
-      Math.pow(1 - Math.abs(this.steering / 2), deltaFactor);
+      THREE.MathUtils.clamp(
+        this.speed,
+        -this.maxSpeed / 2,
+        this.maxSpeed * (this.boost ? 1.45 : 1),
+      ) * Math.pow(1 - Math.abs(this.steering / 2), deltaFactor);
     this.brake.intensity = keyState[40] || keyState[83] ? 150 : 38;
     this.chassis.rotation.x = this.reducedMotion
       ? 0
@@ -111,13 +149,15 @@ export class Car extends THREE.Object3D {
       this.emitterWorld.copy(this.emitterOffset);
       if (this.speed < 0) this.emitterWorld.x *= -1;
       this.localToWorld(this.emitterWorld);
-      this.emitterBackward.copy(this.forward).multiplyScalar(this.speed < 0 ? 1 : -1);
+      this.emitterBackward
+        .copy(this.forward)
+        .multiplyScalar(this.speed < 0 ? 1 : -1);
       this.dustEmitter.update(
         delta,
         this.emitterWorld,
         this.emitterBackward,
         this.worldUp,
-        this.speed,
+        this.jumpHeight > 1 ? 0 : this.speed,
       );
     }
 
@@ -140,7 +180,7 @@ export class Car extends THREE.Object3D {
 
   private createBody() {
     const paint = new THREE.MeshPhongMaterial({
-      color: 0xc9d5e3,
+      color: this.options.paint,
       specular: 0xffffff,
       shininess: 32,
     });
@@ -183,7 +223,15 @@ export class Car extends THREE.Object3D {
     }
     box(-11.45, 0, 0.65, 0.3, 10.3, 1.9, black);
     box(-11.55, 0, -1, 0.22, 2.8, 0.95, black);
-    box(-10, 0, 4.1, 1.9, 12.3, 0.42, black);
+    box(-10, 0, 4.1, 1.9, 12.3 + this.options.model, 0.42, black);
+    if (this.options.model > 0) {
+      for (const y of [-1, 1]) {
+        box(-8.9, y, 2.23, 4, 0.85, 0.08, black);
+        box(-1, y, 5.24, 7.6, 0.85, 0.08, black);
+        if (this.options.model === 2)
+          box(-10, 6.8 * y, 4.4, 2.5, 0.3, 1.7, paint);
+      }
+    }
     const red = new THREE.MeshBasicMaterial({ color: 0xff1e0b });
     const led = new THREE.MeshBasicMaterial({ color: 0xfff0c1 });
     const halo = document.createElement("canvas");
@@ -241,6 +289,9 @@ export class Car extends THREE.Object3D {
       }),
     );
     shadow.position.z = -3.94;
+    shadow.onBeforeRender = () => {
+      shadow.material.opacity = Math.max(0, 1 - this.jumpHeight / 3);
+    };
     this.add(shadow);
   }
 

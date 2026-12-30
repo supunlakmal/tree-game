@@ -1,0 +1,295 @@
+import * as THREE from "three";
+import { Round, powers, Power } from "./arcade";
+import { PLANET_RADIUS as R } from "./config";
+import type { Car } from "./car";
+
+const up = new THREE.Vector3(0, 0, 1);
+const colors = [0x28ecff, 0xf86aff, 0x50ffaa, 0xff5535, 0xffbc27];
+
+function pickup(index: number) {
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = 128;
+  const c = canvas.getContext("2d")!;
+  const color = "#" + colors[index].toString(16);
+  c.fillStyle = "#070d21";
+  c.strokeStyle = color;
+  c.lineWidth = 9;
+  c.beginPath();
+  c.arc(64, 64, 58, 0, Math.PI * 2);
+  c.fill();
+  c.stroke();
+  c.fillStyle = color;
+  c.textAlign = "center";
+  c.font = "bold 69px Arial";
+  c.fillText(["»", "∩", "⬟", "✹", "↑"][index], 64, 71);
+  c.font = "bold 21px Arial";
+  c.fillText(powers[index].toUpperCase(), 64, 97);
+  const map = new THREE.CanvasTexture(canvas);
+  map.colorSpace = THREE.SRGBColorSpace;
+  return new THREE.Mesh(
+    new THREE.PlaneGeometry(17, 17),
+    new THREE.MeshBasicMaterial({ map, transparent: true, depthWrite: false }),
+  );
+}
+
+function vehicle(ghost = false) {
+  const car = new THREE.Group();
+  function box(
+    x: number,
+    y: number,
+    z: number,
+    w: number,
+    d: number,
+    h: number,
+    color: number,
+  ) {
+    const part = new THREE.Mesh(
+      new THREE.BoxGeometry(w, d, h),
+      new THREE.MeshBasicMaterial({
+        color: ghost ? 0x69ecff : color,
+        transparent: ghost,
+        opacity: ghost ? 0.27 : 1,
+        depthWrite: !ghost,
+      }),
+    );
+    part.position.set(x, y, z);
+    car.add(part);
+    return part;
+  }
+  box(0, 0, 0, 22, 11, 4, 0x101529);
+  box(-1, 0, 3, 12, 9, 3, 0x253653);
+  if (ghost) return car;
+  box(-1, 0, 4.6, 9, 9, 0.6, 0xe9edff);
+  for (const s of [-1, 1]) {
+    box(0, s * 5.5, 0, 11, 0.2, 3.6, 0xeeeeff);
+    box(11, s * 3, 0, 0.5, 3, 1, 0xffffcc);
+    box(-11, s * 3, 0, 0.5, 3, 1, 0xff2318);
+    for (const x of [-7, 7]) box(x, s * 5, -1.5, 4, 2, 4, 0x090913);
+    box(0, s * 2, 5.7, 2, 4, 1.6, s < 0 ? 0xff1d44 : 0x288aff).name =
+      s < 0 ? "red" : "blue";
+  }
+  return car;
+}
+
+export class Encounters extends THREE.Group {
+  private driver = new THREE.Vector3();
+  private ahead = new THREE.Vector3();
+  private side = new THREE.Vector3();
+  private patrolSide = new THREE.Vector3();
+  private inverse = new THREE.Quaternion();
+  private normal = new THREE.Vector3();
+  private direction = new THREE.Vector3();
+  private basis = new THREE.Matrix4();
+  private tokens = powers.map((kind, index) => ({
+    kind,
+    mesh: pickup(index),
+    ready: 0,
+    placed: false,
+  }));
+  private patrols = Array.from({ length: 3 }, () => ({
+    mesh: vehicle(),
+    ready: 0,
+    placed: false,
+  }));
+  private jumpStart = -10;
+  private jumpHeading = 0;
+  private sequence = 0;
+  private ghost = vehicle(true);
+  private ghostPose = new THREE.Quaternion();
+  private nextPose = new THREE.Quaternion();
+  private lastSample = -1;
+  readonly path: number[] = [];
+  private chips = new THREE.InstancedMesh(
+    new THREE.BoxGeometry(1, 1, 1),
+    new THREE.MeshBasicMaterial({ color: 0xffbc61 }),
+    48,
+  );
+  private fragment = new THREE.Object3D();
+  private burstAt = -1;
+  private burstCenter = new THREE.Vector3();
+
+  constructor(
+    private moon: boolean,
+    private previous: number[],
+  ) {
+    super();
+    for (const item of [...this.tokens, ...this.patrols]) {
+      item.mesh.visible = false;
+      this.add(item.mesh);
+    }
+    this.add(this.ghost, this.chips);
+    this.ghost.visible = false;
+    this.chips.count = 0;
+    this.chips.frustumCulled = false;
+  }
+
+  burst(time: number) {
+    this.burstAt = time;
+    this.burstCenter.copy(this.driver);
+  }
+
+  private scatter(time: number) {
+    const t = time - this.burstAt;
+    this.chips.count = t < 0.35 ? 48 : 0;
+    if (!this.chips.count) return;
+    const part = this.fragment;
+    for (let i = 0; i < this.chips.count; i++) {
+      const angle = i * 2.4;
+      part.position
+        .copy(this.burstCenter)
+        .addScaledVector(this.side, Math.cos(angle) * t * 60)
+        .addScaledVector(this.ahead, Math.sin(angle) * t * 45);
+      part.position.setLength(R + 3 + t * (40 + (i % 7) * 10) - 145 * t * t);
+      part.rotation.set(angle, t * i, t * 11);
+      part.scale.set(0.38, 0.52, 1.8).multiplyScalar(Math.max(0, 1 - t / 0.35));
+      part.updateMatrix();
+      this.chips.setMatrixAt(i, part.matrix);
+    }
+    this.chips.instanceMatrix.needsUpdate = true;
+  }
+
+  private place(mesh: THREE.Object3D, distance: number, lateral: number) {
+    mesh.position
+      .copy(this.driver)
+      .addScaledVector(this.ahead, distance)
+      .addScaledVector(this.side, lateral)
+      .setLength(R);
+    mesh.visible = true;
+  }
+
+  private collect(kind: Power, car: Car, round: Round) {
+    round.pickup(kind);
+    if (kind === "Ramp") {
+      this.jumpHeading = car.angle;
+      this.jumpStart = round.elapsed;
+    }
+  }
+
+  private trail(round: Round, car: Car) {
+    const sample = round.elapsed * 10;
+    const frame = Math.floor(sample);
+    if (this.lastSample !== frame && frame < 3600) {
+      this.lastSample = frame;
+      this.path.push(
+        ...this.driver.toArray(),
+        ...this.ghostPose.copy(this.inverse).multiply(car.quaternion).toArray(),
+        car.jumpHeight,
+      );
+    }
+    const i = frame * 8;
+    if (i + 15 >= this.previous.length) {
+      this.ghost.visible = false;
+      return;
+    }
+    const t = sample - frame;
+    this.ghost.position
+      .fromArray(this.previous, i)
+      .lerp(this.normal.fromArray(this.previous, i + 8), t)
+      .setLength(R + 4 + this.previous[i + 7]);
+    this.ghost.quaternion
+      .fromArray(this.previous, i + 3)
+      .normalize()
+      .slerp(this.nextPose.fromArray(this.previous, i + 11).normalize(), t);
+    this.ghost.visible =
+      this.ghost.position.distanceToSquared(this.driver) > 24 ** 2;
+  }
+
+  update(
+    planet: THREE.Group,
+    camera: THREE.Camera,
+    car: Car,
+    round: Round,
+    dt: number,
+  ) {
+    this.inverse.copy(planet.quaternion).invert();
+    this.driver.copy(up).applyQuaternion(this.inverse).multiplyScalar(R);
+    this.ahead
+      .set(1, 0, 0)
+      .applyQuaternion(car.quaternion)
+      .applyQuaternion(this.inverse);
+    this.side.crossVectors(this.driver, this.ahead).normalize();
+    this.scatter(round.elapsed);
+    if (dt > 0) this.trail(round, car);
+    for (const [i, token] of this.tokens.entries()) {
+      const { mesh, kind } = token;
+      if (round.elapsed < token.ready) continue;
+      if (
+        !token.placed ||
+        mesh.position.distanceToSquared(this.driver) > 420 ** 2
+      ) {
+        const first = !token.placed && !token.ready;
+        this.place(
+          mesh,
+          first
+            ? [167, 315, 198, 315, 370][i]
+            : 290 + 40 * Math.sin(this.sequence),
+          first
+            ? [0, 58, -70, -70, 0][i]
+            : 105 * Math.sin(++this.sequence * 2.4),
+        );
+        token.placed = true;
+      }
+      mesh.quaternion.copy(this.inverse).multiply(camera.quaternion);
+      mesh.position.setLength(R + 11 + 1.6 * Math.sin(round.elapsed * 3 + i));
+      const reach = round.magnet > round.elapsed ? 52 : 20;
+      if (dt && mesh.position.distanceToSquared(this.driver) < reach ** 2) {
+        this.collect(kind, car, round);
+        mesh.visible = false;
+        token.ready = round.elapsed + 6;
+        token.placed = false;
+      }
+    }
+    const jump = (round.elapsed - this.jumpStart) / (this.moon ? 1.65 : 0.85);
+    if (jump < 1)
+      car.jumpHeight = 4 * jump * (1 - jump) * (this.moon ? 42 : 24);
+    else if (car.jumpHeight > 0) {
+      car.jumpHeight = 0;
+      if (Math.abs(this.jumpHeading - car.angle) < 0.28 && car.speed > 2) {
+        round.time += 5;
+        round.notify("Perfect jump +5s");
+      }
+    }
+    round.cops = 0;
+    let collision = false;
+    for (const [i, cop] of this.patrols.entries()) {
+      if (round.hits < [4, 14, 30][i] || round.elapsed < cop.ready) continue;
+      const mesh = cop.mesh;
+      if (
+        !cop.placed ||
+        mesh.position.distanceToSquared(this.driver) > 390 ** 2
+      ) {
+        this.place(mesh, 230 + i * 42, (i === 1 ? -1 : 1) * (65 + i * 18));
+        cop.placed = true;
+      }
+      round.cops++;
+      this.normal.copy(mesh.position).normalize();
+      this.direction
+        .subVectors(this.driver, mesh.position)
+        .projectOnPlane(this.normal)
+        .normalize();
+      this.patrolSide.crossVectors(this.normal, this.direction);
+      mesh.quaternion.setFromRotationMatrix(
+        this.basis.makeBasis(this.direction, this.patrolSide, this.normal),
+      );
+      mesh.position
+        .addScaledVector(this.direction, dt * (83 + 9 * i))
+        .setLength(R + 4);
+      const flash = Math.floor(round.elapsed * 6) % 2 === 0;
+      mesh.getObjectByName("red")!.visible = flash;
+      mesh.getObjectByName("blue")!.visible = !flash;
+      if (
+        mesh.position.distanceToSquared(this.driver) <
+          (round.blast > round.elapsed ? 105 : 18) ** 2 &&
+        car.jumpHeight < 9
+      ) {
+        collision = true;
+        if (!round.crash()) car.speed *= 0.45;
+        this.burst(round.elapsed);
+        cop.ready = round.elapsed + 7;
+        cop.placed = false;
+        mesh.visible = false;
+      }
+    }
+    return collision;
+  }
+}

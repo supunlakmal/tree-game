@@ -12,7 +12,7 @@ export interface ScoreWithUsername extends Score {
   country?: string;
 }
 
-const localKey = "night-drive-scores";
+const localKey = "palmageddon-scores-v1";
 
 function localScores(): ScoreWithUsername[] {
   try { return JSON.parse(localStorage.getItem(localKey) || "[]"); }

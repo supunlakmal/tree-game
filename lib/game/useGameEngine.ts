@@ -1,26 +1,20 @@
 import { RefObject, useEffect, useRef } from "react";
 
-import { GameEngine } from "./GameEngine";
-
-export interface UseGameEngineOptions {
-  containerRef: RefObject<HTMLDivElement | null>;
-  onTime: (seconds: number) => void;
-  onError: () => void;
-  onHit: (hits: number) => void;
-  enabled?: boolean;
-}
+import { GameEngine, type GameEngineOptions } from "./GameEngine";
 
 export function useGameEngine({
   containerRef,
-  onHit,
-  onTime,
+  options,
   onError,
-  enabled = true,
-}: UseGameEngineOptions) {
+}: {
+  containerRef: RefObject<HTMLDivElement | null>;
+  options: Omit<GameEngineOptions, "container"> | null;
+  onError: () => void;
+}) {
   const engineRef = useRef<GameEngine | null>(null);
 
   useEffect(() => {
-    if (!enabled) {
+    if (!options) {
       return undefined;
     }
 
@@ -28,7 +22,7 @@ export function useGameEngine({
     if (!container) return;
 
     try {
-      const engine = new GameEngine({ container, onHit, onTime });
+      const engine = new GameEngine({ container, ...options });
       engineRef.current = engine;
       engine.start();
     } catch (error) {
@@ -40,7 +34,7 @@ export function useGameEngine({
       engineRef.current?.dispose();
       engineRef.current = null;
     };
-  }, [containerRef, enabled, onHit, onTime, onError]);
+  }, [containerRef, options, onError]);
 
   return engineRef;
 }

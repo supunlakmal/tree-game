@@ -6,6 +6,7 @@ import {
   setStoredUsername,
   validateUsername,
 } from "@/lib/auth";
+import Garage from "./Garage";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 
@@ -63,7 +64,7 @@ export default function UsernameForm() {
       </div>
       {error && <div role="alert">{error}</div>}
       <button className="primary" disabled={busy}>
-        {busy ? "Loading…" : "Start game"}
+        {busy ? "Loading…" : "Start run"}
         <svg
           width="26"
           height="20"
@@ -76,6 +77,7 @@ export default function UsernameForm() {
           <path d="m4 2 8 8-8 8m10-16 8 8-8 8" />
         </svg>
       </button>
+    <Garage name={username.trim()} />
     </form>
   );
 }

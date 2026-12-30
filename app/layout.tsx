@@ -1,9 +1,9 @@
 import "./globals.css";
 
 export const metadata = {
-  title: "Night Drive",
+  title: "Palmageddon",
   description:
-    "A two-minute desert driving challenge. Smash palms and beat your best score.",
+    "Smash palms, dodge patrols and keep the clock alive on six tiny planets.",
 };
 
 export default function RootLayout({

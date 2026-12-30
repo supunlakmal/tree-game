@@ -11,30 +11,45 @@ import {
 } from "@/lib/auth";
 import { detectUserCountry } from "@/lib/geo";
 import { useGameEngine } from "@/lib/game/useGameEngine";
+import {
+  cars,
+  worlds,
+  profile,
+  saveProfile,
+  challenge,
+  type Hud,
+  type Profile,
+} from "@/lib/game/arcade";
 import { GAME_DURATION_SECONDS } from "@/lib/game/config";
+import type { GameEngineOptions } from "@/lib/game/GameEngine";
 import { saveScore } from "@/lib/scores";
 import { supabase } from "@/lib/supabase";
 
+function ghostKey(name: string, driver: Profile) {
+  return "palm-path:" + name.toLowerCase() + ":" + driver.world;
+}
 export default function Game() {
   const router = useRouter();
   const containerRef = useRef<HTMLDivElement>(null);
   const [name, setName] = useState("");
-  const [hits, setHits] = useState(0);
-  const [seconds, setSeconds] = useState<number | null>(null);
+  const [hud, setHud] = useState<Hud | null>(null);
+  const [options, setOptions] = useState<Omit<
+    GameEngineOptions,
+    "container"
+  > | null>(null);
+  const [reward, setReward] = useState("");
+  const [copied, setCopied] = useState(false);
+  const recording = useRef<number[]>([]);
+  const finished = hud?.time === 0;
+  const replay = !!options?.replay;
   const [paused, setPaused] = useState(false);
   const [muted, setMuted] = useState(false);
   const [failed, setFailed] = useState(false);
   const [status, setStatus] = useState("Saving score…");
-  const finished = seconds === 0;
+
   const saved = useRef(false);
   const onError = useCallback(() => setFailed(true), []);
-  const engine = useGameEngine({
-    containerRef,
-    onHit: setHits,
-    onTime: setSeconds,
-    onError,
-    enabled: !!name,
-  });
+  const engine = useGameEngine({ containerRef, options, onError });
   useEffect(() => {
     const player = getStoredUsername();
     if (!player) {
@@ -42,6 +57,16 @@ export default function Game() {
       return;
     }
     setName(player);
+    const driver = profile(player);
+    let ghost: number[] = [];
+    if (driver.ghost) {
+      try {
+        ghost =
+          JSON.parse(localStorage.getItem(ghostKey(player, driver)) || "{}")
+            .path || [];
+      } catch {}
+    }
+    setOptions({ profile: driver, ghost, onHud: setHud });
     setMuted(localStorage.getItem("night-drive-muted") === "true");
     if (supabase) {
       void updateLastPlayed(player);
@@ -54,9 +79,48 @@ export default function Game() {
   }, [router]);
 
   useEffect(() => {
-    if (!finished || saved.current) return;
+    if (!finished || saved.current || !options || replay || !hud) return;
     saved.current = true;
-    saveScore(name, hits).then((result) =>
+    recording.current = engine.current?.inputs || [];
+    const driver = profile(name);
+    const daily = challenge();
+    const bonus =
+      hud.hits >= daily.goal && driver.daily !== daily.date ? 15 : 0;
+    const coins = driver.coins + hud.coins + bonus;
+    const unlocks = [...cars, ...worlds]
+      .filter((item) => item.cost > driver.coins && item.cost <= coins)
+      .map((item) => item.name);
+    try {
+      saveProfile(name, {
+        ...driver,
+        coins,
+        best: Math.max(driver.best, hud.score),
+        daily: bonus ? daily.date : driver.daily,
+      });
+      setReward(
+        "+" +
+          (hud.coins + bonus) +
+          " coins" +
+          (bonus ? " · Daily complete" : "") +
+          (unlocks.length ? " · Unlocked " + unlocks.join(", ") : ""),
+      );
+    } catch {
+      setReward("Could not save coins");
+    }
+    try {
+      const key = ghostKey(name, options.profile);
+      if (
+        hud.score > (JSON.parse(localStorage.getItem(key) || "{}").score ?? 0)
+      ) {
+        const path = engine.current?.encounters.path.map(
+          (v) => Math.round(v * 1000) / 1000,
+        );
+        localStorage.setItem(key, JSON.stringify({ score: hud.score, path }));
+      }
+    } catch {
+      /* A full browser cache should not block score saving. */
+    }
+    saveScore(name, hud.score).then((result) =>
       setStatus(
         result.success
           ? supabase
@@ -65,14 +129,14 @@ export default function Game() {
           : "Could not save score",
       ),
     );
-  }, [finished, name, hits]);
+  }, [finished, name, hud, options, engine, replay]);
 
   useEffect(() => {
     if (name)
       engine.current?.audio.setMuted(
         localStorage.getItem("night-drive-muted") === "true",
       );
-  }, [engine, name]);
+  }, [engine, name, options]);
 
   useEffect(() => {
     if (!name || finished || failed) return;
@@ -95,7 +159,7 @@ export default function Game() {
     };
   }, [engine, paused, finished, failed, name]);
 
-  const time = seconds ?? GAME_DURATION_SECONDS;
+  const time = hud?.time ?? GAME_DURATION_SECONDS;
   return (
     <main className="race">
       <div className="track" ref={containerRef} />
@@ -103,14 +167,15 @@ export default function Game() {
         <>
           <div className="hud">
             <div className="meter">
-              <small>Palms</small>
-              <b key={hits}>{hits}</b>
+              <small>Score</small>
+              <b key={hud?.score}>{(hud?.score ?? 0).toLocaleString()}</b>
             </div>
             <div className={time <= 15 ? "timer urgent" : "timer"}>
               {Math.floor(time / 60)}:{String(time % 60).padStart(2, "0")}
               <i
                 style={{
-                  transform: "scaleX(" + time / GAME_DURATION_SECONDS + ")",
+                  transform:
+                    "scaleX(" + Math.min(1, time / GAME_DURATION_SECONDS) + ")",
                 }}
               />
             </div>
@@ -154,18 +219,33 @@ export default function Game() {
               </button>
             </div>
           </div>
-          {hits > 0 && (
-            <div className="point" key={hits}>
-              +1
+          {hud && (
+            <div className="telemetry">
+              <div>
+                {replay ? "Replay · " : ""}
+                {hud.hits} palms · ◉ {hud.coins}
+              </div>
+              {hud.chain > 0 && (
+                <b>
+                  {hud.chain} chain · ×{hud.multiplier}
+                </b>
+              )}
+              {hud.cops > 0 && <strong>Patrol ×{hud.cops}</strong>}
+              {hud.buffs && <em>{hud.buffs}</em>}
             </div>
           )}
-          {seconds === null && (
+          {hud?.message && (
+            <div className="point" key={hud.event}>
+              {hud.message}
+            </div>
+          )}
+          {!hud && (
             <div className="hint">
               <span>Press W or ↑ to drive</span>
               <span>Hold ↑ to drive</span>
             </div>
           )}
-          <MobileControls engineRef={engine} />
+          {!replay && <MobileControls engineRef={engine} />}
         </>
       )}
       {(finished || paused || failed) && (
@@ -176,17 +256,79 @@ export default function Game() {
               {failed
                 ? "Graphics unavailable"
                 : finished
-                  ? "Time’s up"
+                  ? replay
+                    ? "Replay complete"
+                    : "Time’s up"
                   : "Paused"}
             </h2>
             <p>
               {failed
                 ? "Enable WebGL 2 and hardware acceleration, then try again."
-                : hits === 1
-                  ? "1 palm smashed"
-                  : hits + " palms smashed"}
+                : (hud?.score ?? 0).toLocaleString() +
+                  " pts · " +
+                  (hud?.hits ?? 0) +
+                  " palms · Best chain " +
+                  (hud?.longest ?? 0)}
             </p>
-            {finished && <small>{status}</small>}
+            {paused && !failed && (
+              <div className="rules">
+                <p>Palms +100 · Gold +1,000 · Drift ×2</p>
+                <p>Hit another palm within 4s to chain. Reach 10 for ×5.</p>
+                <p>
+                  Patrol hits cost 4s. Ram them with nitro, shield or blast for
+                  2,500 pts.
+                </p>
+                <p>
+                  Magnet widens your reach. Take a ramp fast and land straight
+                  for +5s.
+                </p>
+              </div>
+            )}
+            {finished && !replay && (
+              <>
+                <strong>{reward}</strong>
+                <small>{status}</small>
+              </>
+            )}
+            {finished && (
+              <div className="result-actions">
+                <button
+                  className="secondary"
+                  onClick={() => {
+                    if (!options) return;
+                    setHud(null);
+                    setOptions({
+                      ...options,
+                      replay: recording.current,
+                      ghost: [],
+                    });
+                  }}
+                >
+                  Replay
+                </button>
+                <button
+                  className="secondary"
+                  onClick={async () => {
+                    const text =
+                      "I scored " +
+                      hud.score.toLocaleString() +
+                      " points in Palmageddon! " +
+                      location.origin;
+                    try {
+                      if (navigator.share) await navigator.share({ text });
+                      else {
+                        await navigator.clipboard.writeText(text);
+                        setCopied(true);
+                      }
+                    } catch {
+                      setStatus(text);
+                    }
+                  }}
+                >
+                  {copied ? "Copied!" : "Share"}
+                </button>
+              </div>
+            )}
             <button
               className="primary"
               onClick={() =>

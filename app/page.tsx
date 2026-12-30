@@ -11,7 +11,7 @@ export default function Home() {
     <main className="menu">
       <header>
         <span className="brand">
-          <i /> Night Drive
+          <i /> Palmageddon
         </span>
         <button
           className="secondary"
@@ -32,14 +32,16 @@ export default function Home() {
         </button>
       </header>
       <section>
-        <div className="kicker">Time attack</div>
+        <div className="kicker">Survival / 60 seconds</div>
         <h1>
-          Night
+          Palm
           <br />
-          <em>Drive</em>
+          <em>ageddon</em>
         </h1>
         <p>
-          Smash as many palms as you can in <strong>2 minutes.</strong>
+          Smash palms. Escape the cops.
+          <br />
+          <strong>Every palm buys you one more second.</strong>
         </p>
         <UsernameForm />
       </section>

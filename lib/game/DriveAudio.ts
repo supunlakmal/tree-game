@@ -25,6 +25,8 @@ function loop(ctx: AudioContext, clip: ReturnType<typeof loadClip>) {
 }
 
 export class DriveAudio {
+  private skidClip = loadClip("skid");
+  private skid?: ReturnType<typeof loop>;
   private engineClip = loadClip("sport");
   private exhaustClip = loadClip("exhaust");
   private palmClip = loadClip("palm");
@@ -45,6 +47,7 @@ export class DriveAudio {
       try {
         const ctx = new AudioContext();
         this.context = ctx;
+        this.skid = loop(ctx, this.skidClip);
         this.motor = loop(ctx, this.engineClip);
         this.exhaust = loop(ctx, this.exhaustClip);
         void this.palmClip
@@ -61,11 +64,12 @@ export class DriveAudio {
       void this.context.resume().catch(() => {});
   }
 
-  update(velocity: number, accelerating: boolean) {
+  update(velocity: number, accelerating: boolean, drifting: boolean) {
     const ctx = this.context;
     if (!ctx || !this.motor || !this.exhaust || this.muted || !this.active)
       return;
     const now = ctx.currentTime;
+    this.skid?.gain.setTargetAtTime(drifting ? 0.22 : 0, now, 0.06);
     const speed = Math.abs(velocity);
     // Separate upshift and downshift speeds keep turns from triggering repeated shifts.
     const previous = this.gear;
