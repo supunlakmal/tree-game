@@ -297,10 +297,14 @@ export class GameEngine {
     }
     this.windTime += frame;
     const hits = this.palms.update(this.planetGroup, this.windTime);
-    const speed = Math.abs(this.car.speed) / this.car.maxSpeed;
-    this.audio.update(speed, Boolean(this.keyState[38] || this.keyState[87]));
+    const speed = this.car.speed / this.car.maxSpeed;
+    const throttle =
+      speed < 0
+        ? this.keyState[40] || this.keyState[83]
+        : this.keyState[38] || this.keyState[87];
+    this.audio.update(speed, Boolean(throttle));
     if (hits) {
-      this.audio.hit(speed);
+      this.audio.hit(Math.abs(speed));
       this.options.onHit((this.hitCount += hits));
     }
     this.skyAssets?.position.copy(this.camera.position);
