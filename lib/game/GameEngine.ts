@@ -1,6 +1,7 @@
 import * as THREE from "three";
 
 import { Car } from "./car";
+import { DriveAudio } from "./DriveAudio";
 import { CAMERA_FOV, PLANET_RADIUS, GAME_DURATION_SECONDS } from "./config";
 import { DustParticleSystem } from "./dustParticleSystem";
 import { PalmField, createPlanetSurface, createSkyDome } from "./environment";
@@ -29,6 +30,7 @@ export class GameEngine {
   private frames = 0;
   private quality = 1;
   private driving = false;
+  readonly audio = new DriveAudio();
   private windTime = 0;
   private readonly worldUp = new THREE.Vector3(0, 0, 1);
 
@@ -52,10 +54,12 @@ export class GameEngine {
   start() {
     if (this.disposed || this.animationId !== undefined) return;
     this.clock.start();
+    if (this.driving) this.audio.unlock();
     this.render();
   }
 
   stop() {
+    this.audio.pause();
     for (const key in this.keyState) this.keyState[key] = false;
     if (this.animationId !== undefined) {
       cancelAnimationFrame(this.animationId);
@@ -67,6 +71,7 @@ export class GameEngine {
     if (this.disposed) return;
     this.disposed = true;
     this.stop();
+    this.audio.dispose();
     this.removeEventHandlers();
 
     const { container } = this.options;
@@ -101,9 +106,16 @@ export class GameEngine {
       ![37, 38, 39, 40, 65, 68, 83, 87].includes(keyCode)
     )
       return;
-    if (isPressed && [38, 40, 87, 83].includes(keyCode) && !this.driving) {
-      this.driving = true;
-      this.options.onTime(GAME_DURATION_SECONDS);
+    if (
+      isPressed &&
+      !this.keyState[keyCode] &&
+      [38, 40, 87, 83].includes(keyCode)
+    ) {
+      this.audio.unlock();
+      if (!this.driving) {
+        this.driving = true;
+        this.options.onTime(GAME_DURATION_SECONDS);
+      }
     }
     this.keyState[keyCode] = isPressed;
   }
@@ -285,7 +297,12 @@ export class GameEngine {
     }
     this.windTime += frame;
     const hits = this.palms.update(this.planetGroup, this.windTime);
-    if (hits) this.options.onHit((this.hitCount += hits));
+    const speed = Math.abs(this.car.speed) / this.car.maxSpeed;
+    this.audio.update(speed, Boolean(this.keyState[38] || this.keyState[87]));
+    if (hits) {
+      this.audio.hit(speed);
+      this.options.onHit((this.hitCount += hits));
+    }
     this.skyAssets?.position.copy(this.camera.position);
     this.renderer.render(this.scene, this.camera);
   };

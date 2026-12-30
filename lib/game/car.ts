@@ -78,7 +78,7 @@ export class Car extends THREE.Object3D {
     }
 
     this.speed =
-      THREE.MathUtils.clamp(this.speed, -1.5, 3) *
+      THREE.MathUtils.clamp(this.speed, -this.maxSpeed / 2, this.maxSpeed) *
       Math.pow(1 - Math.abs(this.steering / 2), deltaFactor);
     this.brake.intensity = keyState[40] || keyState[83] ? 150 : 38;
     this.chassis.rotation.x = this.reducedMotion
@@ -109,8 +109,9 @@ export class Car extends THREE.Object3D {
 
     if (this.dustEmitter) {
       this.emitterWorld.copy(this.emitterOffset);
+      if (this.speed < 0) this.emitterWorld.x *= -1;
       this.localToWorld(this.emitterWorld);
-      this.emitterBackward.copy(this.forward).multiplyScalar(-1);
+      this.emitterBackward.copy(this.forward).multiplyScalar(this.speed < 0 ? 1 : -1);
       this.dustEmitter.update(
         delta,
         this.emitterWorld,

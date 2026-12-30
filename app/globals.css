@@ -333,9 +333,22 @@ h2 {
 .point {
   color: #ff6849;
 }
-.hud button {
+.race-actions {
+  display: flex;
+  gap: 6px;
+}
+.hud .race-actions button {
+  width: 44px;
+  height: 46px;
+  padding: 0;
   font-weight: 900;
   font-size: 18px;
+}
+@media (max-width: 365px) {
+  .hud .timer {
+    padding-inline: 9px;
+    font-size: 28px;
+  }
 }
 .point {
   top: 32%;
@@ -381,7 +394,7 @@ h2 {
     display: block;
   }
   .hint {
-    bottom: 28%;
+    bottom: 78%;
   }
   .mobile-controls {
     display: flex;
