@@ -80,6 +80,7 @@ export class GameEngine {
     }
 
     this.scene.traverse((object) => {
+      if (object instanceof THREE.DirectionalLight) object.shadow.dispose();
       if (object instanceof THREE.Mesh) {
         object.geometry.dispose();
         object.material.map?.dispose();
@@ -117,6 +118,8 @@ export class GameEngine {
     this.renderer.domElement.style.width = "100%";
     this.renderer.domElement.style.height = "100%";
     this.updateRendererSize();
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.renderer.setClearColor(0x000000);
     this.renderer.toneMapping = THREE.LinearToneMapping;
 
@@ -151,6 +154,7 @@ export class GameEngine {
     );
     this.renderer.setPixelRatio(ratio * this.quality);
     this.camera.aspect = width / Math.max(height, 1);
+    this.camera.fov = this.camera.aspect < 0.72 ? 77 : CAMERA_FOV;
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(width, height, false);
   }
@@ -161,7 +165,21 @@ export class GameEngine {
     const sky = new THREE.HemisphereLight(0xa8caff, 0xff977e, 1.25);
     sky.position.copy(this.worldUp);
     const rim = new THREE.DirectionalLight(0xff9c69, 2.3);
-    rim.position.set(10, 6, 4);
+    rim.position.set(250, 130, PLANET_RADIUS + 240);
+    rim.target.position.set(0, 0, PLANET_RADIUS);
+    rim.castShadow = true;
+    rim.shadow.mapSize.setScalar(1024);
+    Object.assign(rim.shadow.camera, {
+      left: -155,
+      right: 155,
+      top: 155,
+      bottom: -155,
+      near: 10,
+      far: 630,
+    });
+    rim.shadow.camera.updateProjectionMatrix();
+    rim.shadow.normalBias = 0.35;
+    this.scene.add(rim.target);
     this.scene.add(sky, rim);
     this.planetGroup.add(createPlanetSurface(), this.palms);
     this.skyAssets = createSkyDome();
@@ -242,6 +260,7 @@ export class GameEngine {
       );
       if (next !== this.quality) {
         this.quality = next;
+        this.renderer.shadowMap.enabled = next >= 0.75;
         this.updateRendererSize();
       }
       this.frameTime = this.frames = 0;

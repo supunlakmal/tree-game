@@ -132,7 +132,7 @@ export async function loginOrRegister(username: string, country?: string | null)
  * Updates user's country if not already set
  */
 export async function updateUserCountry(username: string, country: string): Promise<void> {
-  if (!supabase) return 
+  if (!supabase) return
   try {
     // Only update if country is not already set
     const { data: userData } = await supabase
@@ -159,7 +159,7 @@ export async function updateUserCountry(username: string, country: string): Prom
  * Updates the last_played timestamp for a user
  */
 export async function updateLastPlayed(username: string): Promise<void> {
-  if (!supabase) return 
+  if (!supabase) return
   try {
     await supabase
       .from('users')

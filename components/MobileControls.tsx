@@ -1,6 +1,12 @@
 "use client";
 
-import { MouseEvent, MutableRefObject, PointerEvent, useCallback, useEffect } from "react";
+import {
+  MouseEvent,
+  MutableRefObject,
+  PointerEvent,
+  useCallback,
+  useEffect,
+} from "react";
 
 import { GameEngine } from "@/lib/game/GameEngine";
 
@@ -16,13 +22,16 @@ const CONTROL_MAP = {
   backward: 40,
 } as const;
 
-export function MobileControls({ engineRef, disabled = false }: MobileControlsProps) {
+export function MobileControls({
+  engineRef,
+  disabled = false,
+}: MobileControlsProps) {
   const updateKeyState = useCallback(
     (keyCode: number, isPressed: boolean) => {
       if (disabled) return;
       engineRef.current?.setKeyState(keyCode, isPressed);
     },
-    [disabled, engineRef]
+    [disabled, engineRef],
   );
 
   const handlePointerDown = useCallback(
@@ -32,7 +41,7 @@ export function MobileControls({ engineRef, disabled = false }: MobileControlsPr
       event.currentTarget.setPointerCapture?.(event.pointerId);
       updateKeyState(keyCode, true);
     },
-    [updateKeyState]
+    [updateKeyState],
   );
 
   const handlePointerEnd = useCallback(
@@ -44,27 +53,22 @@ export function MobileControls({ engineRef, disabled = false }: MobileControlsPr
       }
       updateKeyState(keyCode, false);
     },
-    [updateKeyState]
+    [updateKeyState],
   );
 
   const handlePointerCancel = useCallback(
     (keyCode: number) => () => {
       updateKeyState(keyCode, false);
     },
-    [updateKeyState]
+    [updateKeyState],
   );
 
-  const handleContextMenu = useCallback((event: MouseEvent<HTMLButtonElement>) => {
-    event.preventDefault();
-  }, []);
-
-  useEffect(() => {
-    return () => {
-      Object.values(CONTROL_MAP).forEach((code) => {
-        engineRef.current?.setKeyState(code, false);
-      });
-    };
-  }, [engineRef]);
+  const handleContextMenu = useCallback(
+    (event: MouseEvent<HTMLButtonElement>) => {
+      event.preventDefault();
+    },
+    [],
+  );
 
   useEffect(() => {
     if (!disabled) {

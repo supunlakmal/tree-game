@@ -3,7 +3,7 @@ import * as THREE from "three";
 export function createNoiseMap() {
   const data = new Uint8Array(256 * 256 * 4);
   for (let i = 0; i < data.length; i += 4) {
-    const grain = 90 + Math.random() * 165;
+    const grain = 55 + Math.random() * 200;
     data.fill(grain, i, i + 3);
     data[i + 3] = 255;
   }
@@ -67,7 +67,7 @@ export function createNightSkyTexture() {
         6 * Math.sin(t * 23) +
         4 * Math.sin(t * 56) +
         2 * Math.sin(t * 127) +
-        Math.random() * 2;
+        Math.random() * 0.8;
       ctx.fillRect(x, y, 1, 600);
     }
   }

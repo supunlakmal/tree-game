@@ -9,14 +9,14 @@ import { createNightSkyTexture, createNoiseMap } from "./noise";
 
 export function createPlanetSurface() {
   const noise = createNoiseMap();
-  return new THREE.Mesh(
+  const ground = new THREE.Mesh(
     new THREE.SphereGeometry(
       PLANET_RADIUS,
       PLANET_SEGMENTS * 2,
       PLANET_SEGMENTS,
     ),
     new THREE.MeshPhongMaterial({
-      color: 0x986e62,
+      color: 0x725059,
       map: noise,
       bumpMap: noise,
       bumpScale: 0.22,
@@ -24,6 +24,8 @@ export function createPlanetSurface() {
       shininess: 18,
     }),
   );
+  ground.receiveShadow = true;
+  return ground;
 }
 
 export function createSkyDome() {
@@ -113,9 +115,11 @@ function palmGeometry() {
 
 const up = new THREE.Vector3(0, 0, 1);
 export class PalmField extends THREE.InstancedMesh {
+  private falling: { tree: THREE.Object3D; start: number }[] = [];
   private trees: THREE.Object3D[] = [];
   private localDriver = new THREE.Vector3();
   private inverse = new THREE.Quaternion();
+  private fallScale = new THREE.Vector3();
   private sway = new THREE.Matrix4();
   private transform = new THREE.Matrix4();
 
@@ -128,6 +132,7 @@ export class PalmField extends THREE.InstancedMesh {
       }),
       TREE_COUNT,
     );
+    this.castShadow = true;
     this.frustumCulled = false;
     this.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     for (let i = 0; i < TREE_COUNT; i++) {
@@ -164,11 +169,27 @@ export class PalmField extends THREE.InstancedMesh {
       const distance = tree.position.distanceToSquared(this.localDriver);
       if (distance > 515 * 515) continue;
       if (distance < COLLISION_THRESHOLD ** 2) {
+        this.falling.push({ tree, start: time });
         this.trees.splice(i, 1);
         hits++;
         continue;
       }
       this.sway.makeRotationY(0.036 * Math.sin(time * 1.6 + tree.position.x));
+      this.setMatrixAt(
+        this.count++,
+        this.transform.multiplyMatrices(tree.matrix, this.sway),
+      );
+    }
+    for (let i = this.falling.length - 1; i >= 0; i--) {
+      const { tree, start } = this.falling[i];
+      const t = (time - start) / 0.42;
+      if (t >= 1) {
+        this.falling.splice(i, 1);
+        continue;
+      }
+      this.sway
+        .makeRotationY(t * 1.75)
+        .scale(this.fallScale.setScalar(1 - t * t));
       this.setMatrixAt(
         this.count++,
         this.transform.multiplyMatrices(tree.matrix, this.sway),

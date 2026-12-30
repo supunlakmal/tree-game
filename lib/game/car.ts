@@ -167,6 +167,7 @@ export class Car extends THREE.Object3D {
         material,
       );
       mesh.position.set(x, y, z);
+      mesh.castShadow = true;
       this.chassis.add(mesh);
       return mesh;
     };
@@ -174,11 +175,31 @@ export class Car extends THREE.Object3D {
     box(0, 0, -2, 23.1, 11.1, 0.8, black);
     box(-0.8, 0, 2.6, 12, 9.8, 4.8, glass, 1.8);
     box(-1, 0, 5, 8.1, 8.2, 0.42, paint);
+    box(-6.2, 0, 3.55, 4.4, 8.1, 0.3, glass).rotation.y = -0.64;
+    for (const side of [-1, 1]) {
+      box(-6.2, 4.1 * side, 3.55, 4.5, 0.46, 0.42, paint).rotation.y = -0.64;
+      box(-11.4, 3.7 * side, -1.8, 1, 1.8, 0.7, black);
+    }
     box(-11.45, 0, 0.65, 0.3, 10.3, 1.9, black);
     box(-11.55, 0, -1, 0.22, 2.8, 0.95, black);
     box(-10, 0, 4.1, 1.9, 12.3, 0.42, black);
     const red = new THREE.MeshBasicMaterial({ color: 0xff1e0b });
     const led = new THREE.MeshBasicMaterial({ color: 0xfff0c1 });
+    const halo = document.createElement("canvas");
+    halo.width = halo.height = 64;
+    const context = halo.getContext("2d")!;
+    const light = context.createRadialGradient(32, 32, 0, 32, 32, 32);
+    light.addColorStop(0, "#ff3919e8");
+    light.addColorStop(0.32, "#ff100065");
+    light.addColorStop(1, "#ff000000");
+    context.fillStyle = light;
+    context.fillRect(0, 0, 64, 64);
+    const glow = new THREE.MeshBasicMaterial({
+      map: new THREE.CanvasTexture(halo),
+      blending: THREE.AdditiveBlending,
+      transparent: true,
+      depthWrite: false,
+    });
     const ring = new THREE.TorusGeometry(0.6, 0.19, 8, 24);
     for (const side of [-1, 1]) {
       box(-10, side * 3.5, 3, 0.8, 0.25, 2, black);
@@ -193,6 +214,10 @@ export class Car extends THREE.Object3D {
         core.rotation.y = -Math.PI / 2;
         core.position.set(-11.72, y * side, 0.65);
         this.chassis.add(core);
+        const flare = new THREE.Mesh(new THREE.PlaneGeometry(6, 6), glow);
+        flare.rotation.y = -Math.PI / 2;
+        flare.position.set(-12, y * side, 0.65);
+        this.chassis.add(flare);
       }
     }
     this.brake.position.set(-13, 0, -0.6);
