@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project Overview
 
-This is a 3D night driving game built with Next.js 15, React 19, Three.js, and GSAP. The game features a car driving through a dark environment illuminated only by its headlights, with palm trees that appear as you approach them. The entire game logic is contained in a single client-side component.
+This is a 3D night driving game built with Next.js 16, React 19, Three.js, and GSAP. The game features a car driving through a dark environment illuminated only by its headlights, with palm trees that appear as you approach them. The entire game logic is contained in a single client-side component.
 
 ## Development Commands
 

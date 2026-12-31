@@ -14,7 +14,7 @@ Night Drive is a WebGL driving mini-game built with Next.js and Three.js. Race a
 - Optional geolocation (ipapi.co) sets a country flag on the leaderboard; game continues if the lookup fails.
 
 ## Tech Stack
-- Next.js 15 (App Router) + React 19 + TypeScript 5; Turbopack is used in dev/build scripts.
+- Next.js 16 (App Router) + React 19 + TypeScript 5; Turbopack is used in dev/build scripts.
 - Three.js 0.180 for rendering a custom spherical world: `GameEngine`, `Car`, `DustParticleSystem`, and palm-tree assets loaded via `FBXLoader`.
 - Styling via Tailwind CSS 4 + bespoke CSS in `app/globals.css` (animated landing page, HUD, mobile controls).
 - Supabase JS v2 for auth/leaderboards; IP geolocation via `https://ipapi.co/json/`.
