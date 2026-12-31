@@ -5,23 +5,30 @@ import {
   PLANET_SEGMENTS,
   TREE_COUNT,
 } from "./config";
-import { createNightSkyTexture, createNoiseMap } from "./noise";
+import {
+  SKY,
+  createGroundMaps,
+  createMoonTexture,
+  createNightSkyTexture,
+} from "./noise";
+import { worlds } from "./arcade";
 
 export function createPlanetSurface(color: number) {
-  const noise = createNoiseMap();
+  const { shade, surface } = createGroundMaps();
   const ground = new THREE.Mesh(
     new THREE.SphereGeometry(
       PLANET_RADIUS,
       PLANET_SEGMENTS * 2,
       PLANET_SEGMENTS,
     ),
-    new THREE.MeshPhongMaterial({
+    // Low roughness patches read as standing water that mirrors the sky.
+    new THREE.MeshStandardMaterial({
       color,
-      map: noise,
-      bumpMap: noise,
-      bumpScale: 0.22,
-      specular: 0x382635,
-      shininess: 18,
+      map: shade,
+      bumpMap: surface,
+      bumpScale: 1.6,
+      roughnessMap: surface,
+      roughness: 1,
     }),
   );
   ground.receiveShadow = true;
@@ -29,8 +36,16 @@ export function createPlanetSurface(color: number) {
 }
 
 export function createSkyDome(world: number) {
+  const geometry = new THREE.SphereGeometry(PLANET_RADIUS * 4, 64, 64);
+  // Spend the whole texture on the strip around the horizon.
+  const uv = geometry.attributes.uv;
+  for (let i = 0; i < uv.count; i++)
+    uv.setY(
+      i,
+      1 - ((1 - uv.getY(i)) * SKY.latitude - SKY.top) / (SKY.bottom - SKY.top),
+    );
   const dome = new THREE.Mesh(
-    new THREE.SphereGeometry(PLANET_RADIUS * 4, 64, 32),
+    geometry,
     new THREE.MeshBasicMaterial({
       map: createNightSkyTexture(world),
       side: THREE.BackSide,
@@ -39,69 +54,110 @@ export function createSkyDome(world: number) {
     }),
   );
   dome.rotation.x = Math.PI / 2;
+  if (world !== 5) {
+    const moon = new THREE.Mesh(
+      new THREE.PlaneGeometry(760, 760),
+      new THREE.MeshBasicMaterial({
+        map: createMoonTexture(),
+        color: new THREE.Color(1.25, 1.25, 1.3),
+        transparent: true,
+        fog: false,
+        depthWrite: false,
+      }),
+    );
+    // Dome space: x is ahead, y is up, -z is left.
+    moon.position.set(3400, 1330, -1250);
+    moon.lookAt(0, 0, 0);
+    moon.renderOrder = -1;
+    dome.renderOrder = -2;
+    dome.add(moon);
+  }
   return dome;
 }
 
-// Build one curved, ringed trunk and a canopy of arching, serrated fronds.
+// A slim curved trunk and feathered fronds, all swept downwind along +x.
 function palmGeometry() {
-  const vertices: number[] = [],
-    colors: number[] = [];
+  const vertices: number[] = [];
+  const colors: number[] = [];
+  const tint = new THREE.Color();
   function triangle(
     a: THREE.Vector3,
     b: THREE.Vector3,
     c: THREE.Vector3,
     color: number,
   ) {
-    const tint = new THREE.Color(color);
+    tint.set(color);
     for (const p of [a, b, c]) {
       vertices.push(p.x, p.y, p.z);
       colors.push(tint.r, tint.g, tint.b);
     }
   }
+  const lean = (t: number) => 9 * t * t;
   function trunk(i: number, j: number) {
-    const r = 2.3 - i * 0.08,
-      t = (j * Math.PI) / 4;
+    const t = i / 12;
+    const r = 1.75 - t * 0.95 + (i % 2) * 0.08 + (i ? 0 : 0.7);
+    const angle = (j * Math.PI) / 4;
     return new THREE.Vector3(
-      r * Math.cos(t) + (i * i) / 32,
-      r * Math.sin(t),
-      i * 3 - 1,
+      r * Math.cos(angle) + lean(t),
+      r * Math.sin(angle),
+      t * 44 - 1.5,
     );
   }
-  for (let i = 0; i < 14; i++)
+  for (let i = 0; i < 12; i++)
     for (let j = 0; j < 8; j++) {
-      const a = trunk(i, j),
-        b = trunk(i, j + 1),
-        c = trunk(i + 1, j + 1),
-        d = trunk(i + 1, j);
-      triangle(a, b, c, 0x99674e);
-      triangle(a, c, d, 0x694738);
+      const a = trunk(i, j);
+      const c = trunk(i + 1, j + 1);
+      const bark = i % 2 ? 0x7a5a48 : 0x634939;
+      triangle(a, trunk(i, j + 1), c, bark);
+      triangle(a, c, trunk(i + 1, j), bark);
     }
+
+  const crown = new THREE.Vector3(lean(1), 0, 42);
+  const steps = 15;
+  const spine = new THREE.Vector3();
+  const next = new THREE.Vector3();
+  const tangent = new THREE.Vector3();
+  const across = new THREE.Vector3();
   for (let i = 0; i < 17; i++) {
-    const angle = i * 2.4,
-      reach = 21 - i * 0.53;
-    const leaf = (t: number, side: number) => {
-      const width = side * Math.sin(t * Math.PI) * 3.4;
-      return new THREE.Vector3(
-        6 + Math.cos(angle) * reach * t - Math.sin(angle) * width,
-        Math.sin(angle) * reach * t + Math.cos(angle) * width,
-        41 +
-          (20 + i * 0.75) * t -
-          (34 - i * 1.4) * t * t -
-          Math.abs(width) * 0.7,
+    const angle = i * 2.4;
+    const reach = 23 - (i % 4) * 1.8;
+    const rise = 4 + i * 1.05;
+    const facing = Math.cos(angle);
+    // Upwind fronds are blown back over the crown; downwind ones stretch out.
+    const point = (t: number, target: THREE.Vector3) =>
+      target.set(
+        crown.x + facing * reach * t * (1 - 0.35 * t) + 15 * t * t,
+        crown.y + Math.sin(angle) * reach * t * (1 - 0.3 * t),
+        crown.z + rise * t - (13 + rise * 0.35) * t * t,
       );
-    };
-    for (let j = 0; j < 12; j++)
+    const color = [0x3c6148, 0x4d6e49, 0x64794a, 0x34583f][i % 4];
+    for (let j = 0; j < steps; j++) {
+      const t = j / steps;
+      point(t, spine);
+      point((j + 1) / steps, next);
+      tangent.subVectors(next, spine);
+      const gap = tangent.length();
+      tangent.normalize();
+      across.set(-tangent.y, tangent.x, 0).normalize();
+      const length = 8.6 * Math.sin(Math.PI * Math.min(1, t * 0.86 + 0.13));
       for (const side of [-1, 1]) {
-        const t = j / 12,
-          u = (j + 1) / 12;
-        const a = leaf(t, 0),
-          b = leaf(u, 0),
-          c = leaf(u + 0.04, side),
-          d = leaf(t + 0.07, side);
-        const color = [0x346348, 0x568252, 0x749054, 0x305544][i % 4];
-        triangle(a, b, c, color);
-        triangle(a, c, d, color);
+        const tip = spine
+          .clone()
+          .addScaledVector(across, side * length * 0.62)
+          .addScaledVector(tangent, length * 0.62);
+        tip.x += length * 0.26;
+        tip.z -= length * 0.44;
+        const root = spine.clone().addScaledVector(tangent, gap * 1.15);
+        triangle(spine.clone(), root, tip, color);
       }
+      const rib = new THREE.Vector3(0, 0, 0.3 * (1 - t));
+      triangle(
+        spine.clone().sub(rib),
+        next.clone(),
+        spine.clone().add(rib),
+        0x59623e,
+      );
+    }
   }
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute(
@@ -110,10 +166,22 @@ function palmGeometry() {
   );
   geometry.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3));
   geometry.computeVertexNormals();
+  // Round off the trunk, whose triangles come first.
+  const { normal, position } = geometry.attributes;
+  const radial = new THREE.Vector3();
+  for (let i = 0; i < 12 * 8 * 6; i++) {
+    const t = (position.getZ(i) + 1.5) / 44;
+    radial.set(position.getX(i) - lean(t), position.getY(i), 0).normalize();
+    normal.setXYZ(i, radial.x, radial.y, radial.z);
+  }
   return geometry;
 }
 
 const up = new THREE.Vector3(0, 0, 1);
+const windAxis = new THREE.Vector3(-1, 0, 0);
+const wind = new THREE.Vector3();
+const side = new THREE.Vector3();
+const basis = new THREE.Matrix4();
 export class PalmField extends THREE.InstancedMesh {
   private falling: { tree: THREE.Object3D; start: number }[] = [];
   private trees: THREE.Object3D[] = [];
@@ -125,7 +193,7 @@ export class PalmField extends THREE.InstancedMesh {
 
   gold = 0;
   private normalColor = new THREE.Color(0xffffff);
-  private goldColor = new THREE.Color(7, 3, 0.08);
+  private goldColor = new THREE.Color(9, 4.2, 0.35);
   constructor(world: number) {
     super(
       palmGeometry(),
@@ -135,6 +203,9 @@ export class PalmField extends THREE.InstancedMesh {
       }),
       TREE_COUNT,
     );
+    this.normalColor.setScalar(worlds[world].palm);
+    // Gold has to stand out even in the darkest worlds.
+    this.goldColor.multiplyScalar(0.8 / worlds[world].ambient);
     this.castShadow = true;
     this.frustumCulled = false;
     this.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
@@ -158,8 +229,11 @@ export class PalmField extends THREE.InstancedMesh {
           .normalize();
       if (normal.z > 0.998) continue;
       tree.position.copy(normal).multiplyScalar(PLANET_RADIUS);
-      tree.quaternion.setFromUnitVectors(up, normal);
-      tree.rotateZ(random() * Math.PI * 2);
+      // Face downwind, with a little variation from palm to palm.
+      wind.crossVectors(windAxis, normal).normalize();
+      basis.makeBasis(wind, side.crossVectors(normal, wind), normal);
+      tree.quaternion.setFromRotationMatrix(basis);
+      tree.rotateZ((random() - 0.5) * 1.1);
       tree.scale.setScalar(0.62 + random() * 0.63);
       tree.updateMatrix();
       this.trees.push(tree);
@@ -186,7 +260,10 @@ export class PalmField extends THREE.InstancedMesh {
         hits++;
         continue;
       }
-      this.sway.makeRotationY(0.036 * Math.sin(time * 1.6 + tree.position.x));
+      const phase = time * 1.5 + tree.position.x * 0.02;
+      this.sway.makeRotationY(
+        0.05 + 0.045 * Math.sin(phase) + 0.018 * Math.sin(phase * 3.7),
+      );
       this.setColorAt(
         this.count,
         tree.userData.gold ? this.goldColor : this.normalColor,

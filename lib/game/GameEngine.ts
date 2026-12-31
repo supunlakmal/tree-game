@@ -2,6 +2,10 @@ import { Round, cars, paints, worlds, type Hud, type Profile } from "./arcade";
 import { Encounters } from "./encounters";
 
 import * as THREE from "three";
+import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
+import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
+import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
+import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
 
 import { Car } from "./car";
 import { DriveAudio } from "./DriveAudio";
@@ -26,7 +30,12 @@ export class GameEngine {
     0.1,
     PLANET_RADIUS * 6,
   );
-  private readonly renderer = new THREE.WebGLRenderer({ antialias: true });
+  private readonly renderer = new THREE.WebGLRenderer({
+    powerPreference: "high-performance",
+  });
+  private composer!: EffectComposer;
+  private bloom!: UnrealBloomPass;
+  private environment?: THREE.WebGLRenderTarget;
   private readonly clock = new THREE.Clock();
   private readonly planetGroup = new THREE.Group();
   private readonly keyState: Record<number, boolean> = {};
@@ -107,11 +116,15 @@ export class GameEngine {
       if (object instanceof THREE.InstancedMesh) object.dispose();
       if (object instanceof THREE.Mesh) {
         object.geometry.dispose();
-        object.material.map?.dispose();
+        for (const key of ["map", "bumpMap", "roughnessMap"])
+          object.material[key]?.dispose();
         object.material.dispose();
       }
     });
 
+    this.environment?.dispose();
+    this.composer.passes.forEach((pass) => pass.dispose());
+    this.composer.dispose();
     this.renderer.dispose();
   }
 
@@ -149,11 +162,24 @@ export class GameEngine {
 
     this.renderer.domElement.style.width = "100%";
     this.renderer.domElement.style.height = "100%";
+    // Render in high dynamic range so only real light sources bloom.
+    this.composer = new EffectComposer(
+      this.renderer,
+      new THREE.WebGLRenderTarget(1, 1, {
+        type: THREE.HalfFloatType,
+        samples: 4,
+      }),
+    );
+    this.bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.5, 0.55, 1);
+    this.composer.addPass(new RenderPass(this.scene, this.camera));
+    this.composer.addPass(this.bloom);
+    this.composer.addPass(new OutputPass());
     this.updateRendererSize();
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.renderer.setClearColor(0x000000);
-    this.renderer.toneMapping = THREE.LinearToneMapping;
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 1.2;
 
     container.appendChild(this.renderer.domElement);
 
@@ -189,16 +215,21 @@ export class GameEngine {
     this.camera.fov = this.camera.aspect < 0.72 ? 77 : CAMERA_FOV;
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(width, height, false);
+    this.composer.setPixelRatio(ratio * this.quality);
+    this.composer.setSize(width, height);
+    // Bloom is soft, so half resolution looks the same and costs far less.
+    const scale = (ratio * this.quality) / 2;
+    this.bloom.setSize(width * scale, height * scale);
   }
 
   private initializeWorld() {
     this.scene.add(this.planetGroup);
 
     const world = worlds[this.options.profile.world];
-    const sky = new THREE.HemisphereLight(0xa8caff, 0xff977e, 1.25);
+    const sky = new THREE.HemisphereLight(0x9db9ff, world.rim, world.ambient);
     sky.position.copy(this.worldUp);
-    const rim = new THREE.DirectionalLight(world.rim, 2.3);
-    rim.position.set(250, 130, PLANET_RADIUS + 240);
+    const rim = new THREE.DirectionalLight(world.rim, 2.1);
+    rim.position.set(290, 110, PLANET_RADIUS + 118);
     rim.target.position.set(0, 0, PLANET_RADIUS);
     rim.castShadow = true;
     rim.shadow.mapSize.setScalar(1024);
@@ -213,15 +244,31 @@ export class GameEngine {
     rim.shadow.camera.updateProjectionMatrix();
     rim.shadow.normalBias = 0.35;
     this.scene.add(rim.target);
-    this.scene.add(sky, rim);
+    // Cool moonlight from behind keeps the back of the car readable.
+    const moon = new THREE.DirectionalLight(0x9fb8ff, 0.4);
+    moon.position.set(-160, 120, PLANET_RADIUS + 150);
+    moon.target = rim.target;
+    this.scene.add(sky, rim, moon);
     this.planetGroup.add(
       createPlanetSurface(world.ground),
       this.palms,
       this.encounters,
     );
     this.skyAssets = createSkyDome(this.options.profile.world);
+    const pmrem = new THREE.PMREMGenerator(this.renderer);
+    const surroundings = new THREE.Scene();
+    surroundings.add(this.skyAssets);
+    this.environment = pmrem.fromScene(
+      surroundings,
+      0,
+      1,
+      PLANET_RADIUS * 6,
+    );
+    pmrem.dispose();
+    this.scene.environment = this.environment.texture;
+    this.scene.environmentIntensity = 1.5;
     this.scene.add(this.skyAssets);
-    this.dustSystem = new DustParticleSystem(140);
+    this.dustSystem = new DustParticleSystem(220);
     this.scene.add(this.dustSystem.points);
   }
 
@@ -300,7 +347,9 @@ export class GameEngine {
       );
       if (next !== this.quality) {
         this.quality = next;
-        this.renderer.shadowMap.enabled = next >= 0.75;
+        // Bloom goes first and stays off for the run, then shadows.
+        if (next < 0.8) this.bloom.enabled = false;
+        this.renderer.shadowMap.enabled = next >= 0.7;
         this.updateRendererSize();
       }
       this.frameTime = this.frames = 0;
@@ -345,7 +394,7 @@ export class GameEngine {
         : this.keyState[38] || this.keyState[87];
     this.audio.update(speed, Boolean(throttle), this.car.drifting);
     this.skyAssets?.position.copy(this.camera.position);
-    this.renderer.render(this.scene, this.camera);
+    this.composer.render(frame);
   };
 
   private simulate(step: number) {
@@ -392,16 +441,18 @@ export class GameEngine {
 
   private publish() {
     const r = this.round;
+    const speed = Math.round(Math.abs(this.car.speed) * 60);
+    // Ten updates a second keep the gauges smooth without flooding React.
     const key = [
       Math.ceil(r.time),
-      Math.floor(r.elapsed),
+      Math.floor(r.elapsed * 10),
       r.chain,
       r.event,
       r.cops,
     ].join("/");
     if (key !== this.lastHud) {
       this.lastHud = key;
-      this.options.onHud(r.hud());
+      this.options.onHud({ ...r.hud(), speed });
     }
   }
 }

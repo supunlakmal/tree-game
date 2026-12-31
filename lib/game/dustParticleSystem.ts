@@ -14,6 +14,7 @@ export class DustParticleSystem {
   private readonly lifetimes: Float32Array;
   private readonly startAlphas: Float32Array;
   private readonly alphas: Float32Array;
+  private readonly heats: Float32Array;
 
   private readonly scratchSide = new THREE.Vector3();
   private readonly scratchOffset = new THREE.Vector3();
@@ -29,14 +30,17 @@ export class DustParticleSystem {
       depthWrite: false,
       blending: THREE.NormalBlending,
       uniforms: {
-        uColor: { value: new THREE.Color(0xe99368) },
+        uColor: { value: new THREE.Color(0x70483f) },
       },
       vertexShader: `
         attribute float aSize;
         attribute float aAlpha;
+        attribute float aHeat;
         varying float vAlpha;
+        varying float vHeat;
         void main() {
           vAlpha = aAlpha;
+          vHeat = aHeat;
           vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
           gl_PointSize = aSize * (300.0 / max(1.0, -mvPosition.z));
           gl_Position = projectionMatrix * mvPosition;
@@ -45,11 +49,15 @@ export class DustParticleSystem {
       fragmentShader: `
         uniform vec3 uColor;
         varying float vAlpha;
+        varying float vHeat;
         void main() {
           float dist = length(gl_PointCoord - vec2(0.5));
           if (dist > 0.5) discard;
-          float alpha = (1.0 - smoothstep(0.0, 0.5, dist)) * vAlpha;
-          gl_FragColor = vec4(uColor, alpha);
+          float alpha = pow(1.0 - dist * 2.0, vHeat > 1.0 ? 0.5 : 1.8) * vAlpha;
+          // Fresh dust is lit by the tail lights; embers (heat > 1) glow.
+          vec3 color = mix(uColor, vec3(1.0, 0.13, 0.07), min(vHeat, 1.0));
+          color += vec3(5.0, 1.1, 0.25) * max(0.0, vHeat - 1.0);
+          gl_FragColor = vec4(color, alpha);
         }
       `,
     });
@@ -63,6 +71,7 @@ export class DustParticleSystem {
     this.lifetimes = new Float32Array(maxParticles);
     this.startAlphas = new Float32Array(maxParticles);
     this.alphas = new Float32Array(maxParticles);
+    this.heats = new Float32Array(maxParticles);
 
     const positionAttr = new THREE.BufferAttribute(this.positions, 3);
     positionAttr.setUsage(THREE.DynamicDrawUsage);
@@ -74,6 +83,9 @@ export class DustParticleSystem {
     this.geometry.setAttribute("position", positionAttr);
     this.geometry.setAttribute("aSize", sizeAttr);
     this.geometry.setAttribute("aAlpha", alphaAttr);
+    const heatAttr = new THREE.BufferAttribute(this.heats, 1);
+    heatAttr.setUsage(THREE.DynamicDrawUsage);
+    this.geometry.setAttribute("aHeat", heatAttr);
     this.geometry.setDrawRange(0, maxParticles);
 
     this.points = new THREE.Points(this.geometry, this.material);
@@ -114,13 +126,17 @@ export class DustParticleSystem {
     this.ages[index] = 0;
     this.lifetimes[index] = THREE.MathUtils.randFloat(0.7, 1.5);
 
-    const startSize = THREE.MathUtils.randFloat(3, 8);
-    const endSize = startSize * THREE.MathUtils.randFloat(0.35, 0.6);
+    const ember = index % 5 === 0;
+    this.heats[index] = ember ? 2 : 1;
+    const startSize = ember
+      ? THREE.MathUtils.randFloat(0.4, 0.9)
+      : THREE.MathUtils.randFloat(7, 13);
+    const endSize = startSize * (ember ? 0.4 : THREE.MathUtils.randFloat(2, 3.2));
     this.startSizes[index] = startSize;
     this.endSizes[index] = endSize;
     this.sizes[index] = startSize;
 
-    const startAlpha = THREE.MathUtils.randFloat(0.14, 0.35);
+    const startAlpha = ember ? 1 : THREE.MathUtils.randFloat(0.2, 0.42);
     this.startAlphas[index] = startAlpha;
     this.alphas[index] = startAlpha;
   }
@@ -132,7 +148,7 @@ export class DustParticleSystem {
 
     const speedMagnitude = Math.abs(speed);
     if (speedMagnitude > 0.2) {
-      this.emitAccumulator += THREE.MathUtils.clamp(speedMagnitude * 40, 12, 70) * delta;
+      this.emitAccumulator += THREE.MathUtils.clamp(speedMagnitude * 60, 12, 140) * delta;
     } else {
       this.emitAccumulator *= 0.6;
     }
@@ -174,10 +190,12 @@ export class DustParticleSystem {
 
       this.sizes[i] = THREE.MathUtils.lerp(this.startSizes[i], this.endSizes[i], t);
       this.alphas[i] = this.startAlphas[i] * (1 - t) * (1 - t);
+      if (this.heats[i] <= 1) this.heats[i] = (1 - t) ** 2;
     }
 
     (this.geometry.getAttribute("position") as THREE.BufferAttribute).needsUpdate = true;
     (this.geometry.getAttribute("aSize") as THREE.BufferAttribute).needsUpdate = true;
+    (this.geometry.getAttribute("aHeat") as THREE.BufferAttribute).needsUpdate = true;
     (this.geometry.getAttribute("aAlpha") as THREE.BufferAttribute).needsUpdate = true;
   }
 

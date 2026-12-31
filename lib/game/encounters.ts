@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { Round, powers, Power } from "./arcade";
 import { PLANET_RADIUS as R } from "./config";
 import type { Car } from "./car";
+import { createCoupe, createWheel } from "./coupe";
 
 const up = new THREE.Vector3(0, 0, 1);
 const colors = [0x28ecff, 0xf86aff, 0x50ffaa, 0xff5535, 0xffbc27];
@@ -32,43 +33,47 @@ function pickup(index: number) {
   );
 }
 
-function vehicle(ghost = false) {
-  const car = new THREE.Group();
-  function box(
-    x: number,
-    y: number,
-    z: number,
-    w: number,
-    d: number,
-    h: number,
-    color: number,
-  ) {
-    const part = new THREE.Mesh(
-      new THREE.BoxGeometry(w, d, h),
+function patrol() {
+  const { group, lamps } = createCoupe({ paint: 0x0b0e14, police: true });
+  lamps.color.setScalar(2.2);
+  for (const side of [-1, 1]) {
+    for (const x of [-7, 7]) {
+      const wheel = createWheel(side);
+      wheel.position.set(x, side * 5.05, -1.35);
+      group.add(wheel);
+    }
+    const flasher = new THREE.Mesh(
+      new THREE.BoxGeometry(1.5, 3, 0.9),
       new THREE.MeshBasicMaterial({
-        color: ghost ? 0x69ecff : color,
-        transparent: ghost,
-        opacity: ghost ? 0.27 : 1,
-        depthWrite: !ghost,
+        color:
+          side < 0
+            ? new THREE.Color(9, 0.35, 0.5)
+            : new THREE.Color(0.4, 1.6, 9),
       }),
     );
-    part.position.set(x, y, z);
-    car.add(part);
-    return part;
+    flasher.position.set(-1, side * 1.7, 5.95);
+    flasher.name = side < 0 ? "red" : "blue";
+    group.add(flasher);
   }
-  box(0, 0, 0, 22, 11, 4, 0x101529);
-  box(-1, 0, 3, 12, 9, 3, 0x253653);
-  if (ghost) return car;
-  box(-1, 0, 4.6, 9, 9, 0.6, 0xe9edff);
-  for (const s of [-1, 1]) {
-    box(0, s * 5.5, 0, 11, 0.2, 3.6, 0xeeeeff);
-    box(11, s * 3, 0, 0.5, 3, 1, 0xffffcc);
-    box(-11, s * 3, 0, 0.5, 3, 1, 0xff2318);
-    for (const x of [-7, 7]) box(x, s * 5, -1.5, 4, 2, 4, 0x090913);
-    box(0, s * 2, 5.7, 2, 4, 1.6, s < 0 ? 0xff1d44 : 0x288aff).name =
-      s < 0 ? "red" : "blue";
-  }
-  return car;
+  return group;
+}
+
+function phantom() {
+  const { group } = createCoupe({ paint: 0x69ecff });
+  const material = new THREE.MeshBasicMaterial({
+    color: 0x69ecff,
+    transparent: true,
+    opacity: 0.2,
+    depthWrite: false,
+  });
+  group.traverse((part) => {
+    if (!(part instanceof THREE.Mesh)) return;
+    part.material.map?.dispose();
+    part.material.dispose();
+    part.material = material;
+    part.castShadow = false;
+  });
+  return group;
 }
 
 export class Encounters extends THREE.Group {
@@ -87,21 +92,21 @@ export class Encounters extends THREE.Group {
     placed: false,
   }));
   private patrols = Array.from({ length: 3 }, () => ({
-    mesh: vehicle(),
+    mesh: patrol(),
     ready: 0,
     placed: false,
   }));
   private jumpStart = -10;
   private jumpHeading = 0;
   private sequence = 0;
-  private ghost = vehicle(true);
+  private ghost = phantom();
   private ghostPose = new THREE.Quaternion();
   private nextPose = new THREE.Quaternion();
   private lastSample = -1;
   readonly path: number[] = [];
   private chips = new THREE.InstancedMesh(
     new THREE.BoxGeometry(1, 1, 1),
-    new THREE.MeshBasicMaterial({ color: 0xffbc61 }),
+    new THREE.MeshBasicMaterial({ color: new THREE.Color(3.2, 0.9, 0.2) }),
     48,
   );
   private fragment = new THREE.Object3D();
@@ -141,7 +146,7 @@ export class Encounters extends THREE.Group {
         .addScaledVector(this.ahead, Math.sin(angle) * t * 45);
       part.position.setLength(R + 3 + t * (40 + (i % 7) * 10) - 145 * t * t);
       part.rotation.set(angle, t * i, t * 11);
-      part.scale.set(0.38, 0.52, 1.8).multiplyScalar(Math.max(0, 1 - t / 0.35));
+      part.scale.set(0.16, 0.2, 1.5).multiplyScalar(Math.max(0, 1 - t / 0.35));
       part.updateMatrix();
       this.chips.setMatrixAt(i, part.matrix);
     }

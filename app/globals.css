@@ -58,9 +58,70 @@ button:disabled {
   flex-direction: column;
   justify-content: space-between;
   padding: 4vh 5vw;
-  background:
-    linear-gradient(90deg, #02050acc, transparent 64%),
-    url(/night.webp) center/cover;
+  position: relative;
+  isolation: isolate;
+}
+.scene {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+}
+.scene:after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, #02050acc, transparent 64%);
+}
+/* Always 16:9 so the lamp glow stays on the lamps while the shot covers. */
+.scene__shot {
+  position: absolute;
+  aspect-ratio: 16/9;
+  width: max(100%, 100svh * 16 / 9);
+  left: 50%;
+  top: 50%;
+  translate: -50% -50%;
+  background: url(/night.webp) center/100% 100%;
+  transform-origin: 80% 55%;
+  animation: drift 24s ease-in-out infinite alternate;
+}
+.scene__shot i {
+  position: absolute;
+  top: 51%;
+  left: 81%;
+  width: 19%;
+  aspect-ratio: 1.5;
+  translate: -50% -50%;
+  background: radial-gradient(closest-side, #ff3a1c80, #ff20103d 38%, #0000);
+  mix-blend-mode: screen;
+  animation: flicker 3.7s linear infinite;
+}
+.scene__shot i + i {
+  left: 96.8%;
+  animation-delay: -1.3s;
+}
+@keyframes drift {
+  to {
+    transform: scale(1.045);
+  }
+}
+@keyframes flicker {
+  0%,
+  100% {
+    opacity: 0.55;
+  }
+  22% {
+    opacity: 0.85;
+  }
+  26% {
+    opacity: 0.5;
+  }
+  31% {
+    opacity: 0.95;
+  }
+  64% {
+    opacity: 0.65;
+  }
 }
 header,
 footer,
@@ -295,6 +356,14 @@ h2 {
   touch-action: none;
   user-select: none;
 }
+/* Lens falloff, matching the home picture. */
+.track:after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(ellipse at 50% 55%, #0000 52%, #02040a99);
+}
 .hud {
   position: absolute;
   inset: max(18px, env(safe-area-inset-top)) 4vw auto;
@@ -328,6 +397,45 @@ h2 {
   height: 4px;
   transform-origin: left;
   transition: transform 1s linear;
+}
+.timer.urgent {
+  animation: pulse 1s ease-in-out infinite;
+}
+@keyframes pulse {
+  50% {
+    border-color: var(--red);
+    box-shadow: 0 0 26px #ff442c80;
+  }
+}
+.speedo {
+  position: absolute;
+  right: 4vw;
+  bottom: max(4vh, env(safe-area-inset-bottom));
+  width: 148px;
+  aspect-ratio: 1;
+  display: grid;
+  place-content: center;
+  text-align: center;
+  border-radius: 50%;
+  background: radial-gradient(closest-side, #05080ed9 55%, #05080e00);
+}
+.speedo svg {
+  position: absolute;
+  inset: 0;
+}
+.speedo path {
+  fill: none;
+  stroke: #ffffff26;
+  stroke-width: 5;
+}
+.speedo path + path {
+  stroke: var(--red);
+  filter: drop-shadow(0 0 4px #ff442cb0);
+}
+.speedo b {
+  font: var(--display);
+  font-size: 46px;
+  font-variant-numeric: tabular-nums;
 }
 .urgent,
 .point {
@@ -371,6 +479,7 @@ h2 {
 }
 .veil {
   display: grid;
+  touch-action: pan-y;
   place-items: center;
   overflow: auto;
   padding: 15px;
@@ -397,6 +506,17 @@ h2 {
   }
   .hint {
     bottom: 78%;
+  }
+  .speedo {
+    top: calc(max(18px, env(safe-area-inset-top)) + 58px);
+    bottom: auto;
+    width: 84px;
+  }
+  .speedo b {
+    font-size: 26px;
+  }
+  .speedo small {
+    font-size: 9px;
   }
   .mobile-controls {
     display: flex;
@@ -440,10 +560,17 @@ h2 {
 }
 @media (max-aspect-ratio: 1/1) {
   .menu {
-    background:
-      linear-gradient(180deg, #04070c77, transparent 22%, #05080e 57%),
-      url(/night.webp) 93% top/auto 55svh no-repeat;
     padding: 22px 6vw;
+  }
+  .scene:after {
+    background: linear-gradient(180deg, #04070c77, transparent 22%, #05080e 57%);
+  }
+  .scene__shot {
+    width: auto;
+    height: 55svh;
+    left: 93%;
+    top: 0;
+    translate: -93% 0;
   }
   .menu section {
     margin: 32svh auto 2vh;
@@ -562,7 +689,6 @@ h2 {
   color: #d4dbe9;
 }
 .garage strong,
-.telemetry b,
 .panel strong {
   color: #ffda70;
 }
@@ -574,8 +700,12 @@ h2 {
 .choices button {
   font-weight: bold;
   font-size: 13px;
-  padding: 10px 3px;
-  background: #202633;
+  padding: 8px;
+  align-self: stretch;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  background: #171c27;
   border-radius: 7px;
   border: 1px solid transparent;
 }
@@ -648,9 +778,84 @@ h2 {
 .telemetry strong {
   color: #ff9676;
 }
-.telemetry em {
-  color: #63eeff;
-  font-style: normal;
+.gauge {
+  --tone: #ffda70;
+  position: relative;
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 132px;
+  overflow: hidden;
+}
+.gauge b {
+  font: var(--display);
+  font-size: 17px;
+  text-transform: uppercase;
+  color: var(--tone);
+}
+.gauge--chain b {
+  font-size: 25px;
+}
+.gauge span {
+  margin-left: auto;
+}
+.gauge i {
+  position: absolute;
+  inset: auto 0 0;
+  height: 3px;
+  background: var(--tone);
+  transform-origin: left;
+  transition: transform 0.12s linear;
+}
+.gauge--nitro {
+  --tone: #63eeff;
+}
+.gauge--shield {
+  --tone: #5cffb1;
+}
+.gauge--magnet {
+  --tone: #f98bff;
+}
+.total {
+  font: var(--display);
+  font-size: 68px;
+  line-height: 0.95;
+}
+.total small {
+  display: block;
+  margin-top: 8px;
+}
+.total--best {
+  color: #ffda70;
+  text-shadow: 0 0 34px #ffae3b80;
+}
+.stats {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  margin: 0;
+  border-block: var(--edge);
+}
+.stats div {
+  padding: 10px 4px;
+}
+.stats dt {
+  font-size: 12px;
+  color: #c8ccd4;
+}
+.stats dd {
+  margin: 0;
+  font-weight: bold;
+  font-size: 20px;
+}
+.preview {
+  display: block;
+  width: 100%;
+  height: 40px;
+  margin-bottom: 6px;
+  border-radius: 5px;
+}
+button:disabled .preview {
+  filter: grayscale(0.75) brightness(0.7);
 }
 @media (max-width: 620px) {
   .meter b {

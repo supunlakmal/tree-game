@@ -1,6 +1,6 @@
 import * as THREE from "three";
 
-import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
+import { createCoupe, createWheel } from "./coupe";
 import { CAR_SURFACE_OFFSET, PLANET_RADIUS } from "./config";
 import { DustParticleSystem } from "./dustParticleSystem";
 
@@ -28,12 +28,14 @@ export class Car extends THREE.Object3D {
   angle = 0;
   steering = 0;
   private chassis = new THREE.Group();
-  private brake = new THREE.PointLight(0xff1308, 38, 17, 1.7);
+  private brake = new THREE.PointLight(0xff1a0a, 30, 36, 1.4);
+  private lamps!: THREE.MeshBasicMaterial;
+  private streak!: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>;
   private reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)")
     .matches;
   readonly lights: THREE.SpotLight[] = [];
 
-  private readonly wheels: THREE.Mesh[] = [];
+  private readonly wheels: THREE.Group[] = [];
   private readonly emitterOffset = new THREE.Vector3(-11, 0, -1);
   private readonly emitterWorld = new THREE.Vector3();
   private readonly emitterBackward = new THREE.Vector3();
@@ -55,7 +57,7 @@ export class Car extends THREE.Object3D {
     this.createBody();
     this.createWheels();
     const flame = new THREE.MeshBasicMaterial({
-      color: 0x3cd9ff,
+      color: new THREE.Color(0.25, 1.7, 2.6),
       blending: THREE.AdditiveBlending,
       depthWrite: false,
       transparent: true,
@@ -67,7 +69,9 @@ export class Car extends THREE.Object3D {
       jet.position.set(-15, y, -1.8);
       const core = new THREE.Mesh(
         new THREE.ConeGeometry(0.34, 3.6, 8),
-        new THREE.MeshBasicMaterial({ color: 0xcfffff }),
+        new THREE.MeshBasicMaterial({
+          color: new THREE.Color(1.8, 2.8, 3),
+        }),
       );
       core.rotation.z = Math.PI / 2;
       core.position.set(-13.5, y, -1.8);
@@ -76,9 +80,6 @@ export class Car extends THREE.Object3D {
     this.jets.visible = false;
     this.add(this.jets);
     this.createLights();
-
-    this.castShadow = true;
-    this.receiveShadow = true;
 
     this.position.set(0, 0, PLANET_RADIUS + CAR_SURFACE_OFFSET);
   }
@@ -118,7 +119,11 @@ export class Car extends THREE.Object3D {
         -this.maxSpeed / 2,
         this.maxSpeed * (this.boost ? 1.45 : 1),
       ) * Math.pow(1 - Math.abs(this.steering / 2), deltaFactor);
-    this.brake.intensity = keyState[40] || keyState[83] ? 150 : 38;
+    const braking = keyState[40] || keyState[83];
+    this.brake.intensity = braking ? 110 : 16;
+    this.lamps.color.setScalar(braking ? 9 : 4);
+    this.streak.material.opacity =
+      (braking ? 1 : 0.5) * Math.max(0, 1 - this.jumpHeight / 5);
     this.chassis.rotation.x = this.reducedMotion
       ? 0
       : -this.steering * this.speed * 1.6;
@@ -179,67 +184,16 @@ export class Car extends THREE.Object3D {
   }
 
   private createBody() {
-    const paint = new THREE.MeshPhongMaterial({
-      color: this.options.paint,
-      specular: 0xffffff,
-      shininess: 32,
-    });
-    const black = new THREE.MeshPhongMaterial({
-      color: 0x111521,
-      shininess: 60,
-    });
-    const glass = new THREE.MeshPhongMaterial({
-      color: 0x162038,
-      specular: 0x91adff,
-      shininess: 18,
-    });
-    const box = (
-      x: number,
-      y: number,
-      z: number,
-      l: number,
-      w: number,
-      h: number,
-      material: THREE.Material,
-      r = 0.18,
-    ) => {
-      const mesh = new THREE.Mesh(
-        new RoundedBoxGeometry(l, w, h, 2, r),
-        material,
-      );
-      mesh.position.set(x, y, z);
-      mesh.castShadow = true;
-      this.chassis.add(mesh);
-      return mesh;
-    };
-    box(0, 0, 0, 23, 11, 4.4, paint, 1.2);
-    box(0, 0, -2, 23.1, 11.1, 0.8, black);
-    box(-0.8, 0, 2.6, 12, 9.8, 4.8, glass, 1.8);
-    box(-1, 0, 5, 8.1, 8.2, 0.42, paint);
-    box(-6.2, 0, 3.55, 4.4, 8.1, 0.3, glass).rotation.y = -0.64;
-    for (const side of [-1, 1]) {
-      box(-6.2, 4.1 * side, 3.55, 4.5, 0.46, 0.42, paint).rotation.y = -0.64;
-      box(-11.4, 3.7 * side, -1.8, 1, 1.8, 0.7, black);
-    }
-    box(-11.45, 0, 0.65, 0.3, 10.3, 1.9, black);
-    box(-11.55, 0, -1, 0.22, 2.8, 0.95, black);
-    box(-10, 0, 4.1, 1.9, 12.3 + this.options.model, 0.42, black);
-    if (this.options.model > 0) {
-      for (const y of [-1, 1]) {
-        box(-8.9, y, 2.23, 4, 0.85, 0.08, black);
-        box(-1, y, 5.24, 7.6, 0.85, 0.08, black);
-        if (this.options.model === 2)
-          box(-10, 6.8 * y, 4.4, 2.5, 0.3, 1.7, paint);
-      }
-    }
-    const red = new THREE.MeshBasicMaterial({ color: 0xff1e0b });
-    const led = new THREE.MeshBasicMaterial({ color: 0xfff0c1 });
+    const { group, lamps } = createCoupe(this.options);
+    this.chassis.add(group);
+    this.lamps = lamps;
+
     const halo = document.createElement("canvas");
     halo.width = halo.height = 64;
     const context = halo.getContext("2d")!;
     const light = context.createRadialGradient(32, 32, 0, 32, 32, 32);
-    light.addColorStop(0, "#ff3919e8");
-    light.addColorStop(0.32, "#ff100065");
+    light.addColorStop(0, "#ff2a1260");
+    light.addColorStop(0.3, "#ff100022");
     light.addColorStop(1, "#ff000000");
     context.fillStyle = light;
     context.fillRect(0, 0, 64, 64);
@@ -249,27 +203,53 @@ export class Car extends THREE.Object3D {
       transparent: true,
       depthWrite: false,
     });
-    const ring = new THREE.TorusGeometry(0.6, 0.19, 8, 24);
     for (const side of [-1, 1]) {
-      box(-10, side * 3.5, 3, 0.8, 0.25, 2, black);
-      box(3, side * 5.7, 2.5, 1, 1.6, 0.8, paint);
-      box(11.4, side * 3.7, 0.7, 0.3, 2.6, 0.8, led);
-      for (const y of [2.36, 4.05]) {
-        const lamp = new THREE.Mesh(ring, red);
-        lamp.rotation.y = Math.PI / 2;
-        lamp.position.set(-11.7, y * side, 0.65);
-        this.chassis.add(lamp);
-        const core = new THREE.Mesh(new THREE.CircleGeometry(0.33, 16), led);
-        core.rotation.y = -Math.PI / 2;
-        core.position.set(-11.72, y * side, 0.65);
-        this.chassis.add(core);
-        const flare = new THREE.Mesh(new THREE.PlaneGeometry(6, 6), glow);
-        flare.rotation.y = -Math.PI / 2;
-        flare.position.set(-12, y * side, 0.65);
-        this.chassis.add(flare);
-      }
+      const flare = new THREE.Mesh(new THREE.PlaneGeometry(7.5, 5.5), glow);
+      flare.rotation.set(Math.PI / 2, -Math.PI / 2, 0);
+      flare.position.set(-12.6, 3.23 * side, 0.82);
+      this.chassis.add(flare);
     }
-    this.brake.position.set(-13, 0, -0.6);
+
+    // Broken red reflections from the tail lights on the wet ground.
+    const wet = document.createElement("canvas");
+    wet.width = 128;
+    wet.height = 256;
+    const paint = wet.getContext("2d")!;
+    for (let i = 0; i < 260; i++) {
+      const t = Math.random() ** 1.4;
+      const lane = i % 2 ? 40 : 88;
+      const spread = (Math.random() + Math.random() - 1) * (16 + 34 * t);
+      const width = 3 + Math.random() * 13;
+      paint.fillStyle =
+        "rgba(255," + (i % 5 ? 22 : 74) + ",12," + 0.3 * (1 - t) ** 1.5 + ")";
+      paint.beginPath();
+      paint.ellipse(
+        lane + spread,
+        8 + t * 240,
+        width,
+        1 + Math.random() * 3,
+        0,
+        0,
+        Math.PI * 2,
+      );
+      paint.fill();
+    }
+    const reflection = new THREE.CanvasTexture(wet);
+    reflection.colorSpace = THREE.SRGBColorSpace;
+    this.streak = new THREE.Mesh(
+      new THREE.PlaneGeometry(15, 34),
+      new THREE.MeshBasicMaterial({
+        map: reflection,
+        blending: THREE.AdditiveBlending,
+        transparent: true,
+        depthWrite: false,
+      }),
+    );
+    this.streak.rotation.z = Math.PI / 2;
+    this.streak.position.set(-28.5, 0, -3.9);
+    this.streak.renderOrder = 1;
+    this.add(this.streak);
+    this.brake.position.set(-19, 0, -2.6);
     this.add(this.brake);
     // Soft contact shadow follows the car without a shadow map pass.
     const canvas = document.createElement("canvas");
@@ -296,29 +276,17 @@ export class Car extends THREE.Object3D {
   }
 
   private createWheels() {
-    const rubber = new THREE.MeshPhongMaterial({ color: 0x090912 });
-    const alloy = new THREE.MeshPhongMaterial({ color: 0x697382 });
-    const tire = new THREE.CylinderGeometry(2.65, 2.65, 2, 24);
     for (const side of [-1, 1])
       for (const x of [-7, 7]) {
-        const wheel = new THREE.Mesh(tire, rubber);
-        wheel.position.set(x, side * 5, -1.35);
-        for (let i = 0; i < 3; i++) {
-          const spoke = new THREE.Mesh(
-            new THREE.BoxGeometry(3.65, 0.15, 0.35),
-            alloy,
-          );
-          spoke.position.y = side * 1.04;
-          spoke.rotation.y = (i * Math.PI) / 3;
-          wheel.add(spoke);
-        }
+        const wheel = createWheel(side);
+        wheel.position.set(x, side * 5.05, -1.35);
         this.add(wheel);
         this.wheels.push(wheel);
       }
   }
 
   private createLights() {
-    const beam = new THREE.SpotLight(0xffefd6, 4400, 235, 0.59, 0.78, 1.35);
+    const beam = new THREE.SpotLight(0xffe9cc, 15000, 260, 0.56, 0.8, 1.4);
     beam.position.set(11, 0, 1);
     beam.target.position.set(60, 0, -5);
     this.add(beam, beam.target);

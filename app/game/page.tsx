@@ -38,6 +38,7 @@ export default function Game() {
     "container"
   > | null>(null);
   const [reward, setReward] = useState("");
+  const [best, setBest] = useState(false);
   const [copied, setCopied] = useState(false);
   const recording = useRef<number[]>([]);
   const finished = hud?.time === 0;
@@ -87,6 +88,7 @@ export default function Game() {
     const bonus =
       hud.hits >= daily.goal && driver.daily !== daily.date ? 15 : 0;
     const coins = driver.coins + hud.coins + bonus;
+    setBest(hud.score > driver.best);
     const unlocks = [...cars, ...worlds]
       .filter((item) => item.cost > driver.coins && item.cost <= coins)
       .map((item) => item.name);
@@ -160,6 +162,8 @@ export default function Game() {
   }, [engine, paused, finished, failed, name]);
 
   const time = hud?.time ?? GAME_DURATION_SECONDS;
+  const speed = hud?.speed ?? 0;
+  const topSpeed = cars[options?.profile.car ?? 0].speed * 60 * 1.45;
   return (
     <main className="race">
       <div className="track" ref={containerRef} />
@@ -226,12 +230,23 @@ export default function Game() {
                 {hud.hits} palms · ◉ {hud.coins}
               </div>
               {hud.chain > 0 && (
-                <b>
-                  {hud.chain} chain · ×{hud.multiplier}
-                </b>
+                <div className="gauge gauge--chain">
+                  <b>×{hud.multiplier}</b>
+                  <span>{hud.chain} chain</span>
+                  <i style={{ transform: "scaleX(" + hud.chainLeft + ")" }} />
+                </div>
               )}
               {hud.cops > 0 && <strong>Patrol ×{hud.cops}</strong>}
-              {hud.buffs && <em>{hud.buffs}</em>}
+              {hud.buffs.map((buff) => (
+                <div
+                  key={buff.name}
+                  className={"gauge gauge--" + buff.name.toLowerCase()}
+                >
+                  <b>{buff.name}</b>
+                  <span>{buff.seconds}s</span>
+                  <i style={{ transform: "scaleX(" + buff.left + ")" }} />
+                </div>
+              ))}
             </div>
           )}
           {hud?.message && (
@@ -239,6 +254,18 @@ export default function Game() {
               {hud.message}
             </div>
           )}
+          <div className="speedo">
+            <svg viewBox="0 0 120 120" aria-hidden>
+              <path pathLength="100" d="M26 94a48 48 0 1 1 68 0" />
+              <path
+                pathLength="100"
+                d="M26 94a48 48 0 1 1 68 0"
+                strokeDasharray={Math.min(100, (speed / topSpeed) * 100) + " 100"}
+              />
+            </svg>
+            <b>{speed}</b>
+            <small>km/h</small>
+          </div>
           {!hud && (
             <div className="hint">
               <span>Press W or ↑ to drive</span>
@@ -251,7 +278,9 @@ export default function Game() {
       {(finished || paused || failed) && (
         <div className="veil">
           <section className="panel">
-            <div className="kicker">{name}</div>
+            <div className="kicker">
+              {finished && best && !replay ? "New personal best" : name}
+            </div>
             <h2>
               {failed
                 ? "Graphics unavailable"
@@ -261,15 +290,30 @@ export default function Game() {
                     : "Time’s up"
                   : "Paused"}
             </h2>
-            <p>
-              {failed
-                ? "Enable WebGL 2 and hardware acceleration, then try again."
-                : (hud?.score ?? 0).toLocaleString() +
-                  " pts · " +
-                  (hud?.hits ?? 0) +
-                  " palms · Best chain " +
-                  (hud?.longest ?? 0)}
-            </p>
+            {failed ? (
+              <p>Enable WebGL 2 and hardware acceleration, then try again.</p>
+            ) : (
+              <>
+                <div className={best && finished ? "total total--best" : "total"}>
+                  {(hud?.score ?? 0).toLocaleString()}
+                  <small>points</small>
+                </div>
+                <dl className="stats">
+                  <div>
+                    <dt>Palms</dt>
+                    <dd>{hud?.hits ?? 0}</dd>
+                  </div>
+                  <div>
+                    <dt>Best chain</dt>
+                    <dd>{hud?.longest ?? 0}</dd>
+                  </div>
+                  <div>
+                    <dt>Coins</dt>
+                    <dd>{hud?.coins ?? 0}</dd>
+                  </div>
+                </dl>
+              </>
+            )}
             {paused && !failed && (
               <div className="rules">
                 <p>Palms +100 · Gold +1,000 · Drift ×2</p>
@@ -337,7 +381,7 @@ export default function Game() {
                   : window.location.reload()
               }
             >
-              {failed ? "Retry" : finished ? "Play again" : "Resume"}
+              {failed ? "Retry" : finished ? "Race again" : "Resume"}
             </button>
             <button className="secondary" onClick={() => router.push("/")}>
               Main menu

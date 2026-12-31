@@ -9,6 +9,12 @@ export default function Home() {
   const board = useRef<HTMLDialogElement>(null);
   return (
     <main className="menu">
+      <div className="scene" aria-hidden>
+        <div className="scene__shot">
+          <i />
+          <i />
+        </div>
+      </div>
       <header>
         <span className="brand">
           <i /> Palmageddon
