@@ -2,7 +2,7 @@ import * as THREE from "three";
 
 import { settled } from "./settled";
 import { paintTexture } from "./texture";
-import { createCoupe, createWheel } from "./coupe";
+import { createBrake, createCoupe, createWheel } from "./coupe";
 import { CAR_SURFACE_OFFSET, PLANET_RADIUS } from "./config";
 import { DustParticleSystem } from "./dustParticleSystem";
 
@@ -15,6 +15,9 @@ export interface CarOptions {
   worldUp?: THREE.Vector3;
   dustEmitter?: DustParticleSystem;
 }
+
+// The server replays runs without drawing them, so it skips the fine detail.
+const shown = typeof document !== "undefined";
 
 const defaultWorldUp = new THREE.Vector3(0, 0, 1);
 
@@ -54,6 +57,7 @@ export class Car extends THREE.Object3D {
   readonly lights: THREE.SpotLight[] = [];
 
   private readonly wheels: THREE.Group[] = [];
+  private readonly frontBrakes: THREE.Group[] = [];
   private readonly emitterOffset = new THREE.Vector3(-11, 0, -1);
   private readonly emitterWorld = new THREE.Vector3();
   private readonly emitterBackward = new THREE.Vector3();
@@ -121,6 +125,8 @@ export class Car extends THREE.Object3D {
     if (dt <= 0) return;
     for (const wheel of this.wheels)
       if (wheel.position.x > 0) wheel.rotation.z = -this.steering * 38;
+    for (const brake of this.frontBrakes)
+      brake.rotation.z = -this.steering * 38;
     if (this.reducedMotion) return;
     const push = THREE.MathUtils.clamp(
       (this.speed - this.lastSpeed) / dt,
@@ -257,7 +263,7 @@ export class Car extends THREE.Object3D {
   }
 
   private createBody() {
-    const { group, lamps } = createCoupe(this.options);
+    const { group, lamps } = createCoupe({ ...this.options, detail: shown });
     this.chassis.add(group);
     this.lamps = lamps;
 
@@ -346,12 +352,15 @@ export class Car extends THREE.Object3D {
   private createWheels() {
     for (const side of [-1, 1])
       for (const x of [-7, 7]) {
-        const wheel = createWheel(side);
+        const wheel = createWheel(side, shown);
+        const brake = createBrake(side);
         wheel.position.set(x, side * 5.05, -1.35);
         // Steer first, then spin around the axle.
         wheel.rotation.order = "ZYX";
-        this.add(wheel);
+        brake.position.copy(wheel.position);
+        this.add(wheel, brake);
         this.wheels.push(wheel);
+        if (x > 0) this.frontBrakes.push(brake);
       }
   }
 

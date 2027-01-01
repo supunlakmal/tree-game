@@ -149,7 +149,7 @@ export class GameEngine {
       if (object instanceof THREE.InstancedMesh) object.dispose();
       if (object instanceof THREE.Mesh) {
         object.geometry.dispose();
-        for (const key of ["map", "bumpMap", "roughnessMap"])
+        for (const key of ["map", "bumpMap", "roughnessMap", "normalMap"])
           object.material[key]?.dispose();
         object.material.dispose();
       }

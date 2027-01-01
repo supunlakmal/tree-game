@@ -3,7 +3,7 @@
 import { useEffect, useRef } from "react";
 import * as THREE from "three";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
-import { createCoupe, createWheel } from "@/lib/game/coupe";
+import { createBrake, createCoupe, createWheel } from "@/lib/game/coupe";
 
 /** The chosen car on a turntable. Drag to turn it. */
 export default function Showroom({
@@ -95,12 +95,17 @@ export default function Showroom({
           clear(car);
         }
         car = new THREE.Group();
-        car.add(createCoupe({ model: nextModel, paint: nextPaint }).group);
+        car.add(
+          createCoupe({ model: nextModel, paint: nextPaint, detail: true })
+            .group,
+        );
         for (const side of [-1, 1])
           for (const x of [-7, 7]) {
-            const wheel = createWheel(side);
+            const wheel = createWheel(side, true);
+            const brake = createBrake(side);
             wheel.position.set(x, side * 5.05, -1.35);
-            car.add(wheel);
+            brake.position.copy(wheel.position);
+            car.add(wheel, brake);
           }
         table.add(car);
         drop = still ? 0 : 1;
