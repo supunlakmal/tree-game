@@ -28,7 +28,7 @@ SUPABASE_SERVICE_ROLE_KEY=<service role or secret key>
 ```
 The last one skips every database rule. Never commit it or give it a `NEXT_PUBLIC_` name.
 
-1. Apply `supabase/migrations/20270102090000_online_progress.sql`.
+1. Apply `supabase/migrations/20270101194307_online_progress.sql`.
 2. In Supabase, turn on anonymous sign-ins, and add the site's address to the allowed redirect URLs so email links work.
 3. Deploy.
 4. When the new version is live, run `supabase/after-deploy/close_old_tables.sql`. It closes public writing to the old `users` and `scores` tables and deletes nothing.
