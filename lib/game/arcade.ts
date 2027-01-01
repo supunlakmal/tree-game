@@ -1,5 +1,5 @@
 import { GAME_DURATION_SECONDS } from "./config";
-import { LEVEL_BONUS_SECONDS, levelAt, plural, remaining } from "./levels";
+import { LEVEL_BONUS_SECONDS, levelAt, plural, remaining, type Level } from "./levels";
 
 export const worlds = [
   {
@@ -15,7 +15,7 @@ export const worlds = [
   },
   {
     name: "Neon City",
-    cost: 25,
+    cost: 200,
     ground: 0x442860,
     rim: 0xff55db,
     fog: 0x212048,
@@ -26,7 +26,7 @@ export const worlds = [
   },
   {
     name: "Arabian Desert",
-    cost: 55,
+    cost: 500,
     ground: 0xd09555,
     rim: 0xffcc87,
     fog: 0xba6948,
@@ -37,7 +37,7 @@ export const worlds = [
   },
   {
     name: "Frozen Wilderness",
-    cost: 95,
+    cost: 900,
     ground: 0xb6d9ff,
     rim: 0xbceeff,
     fog: 0x547ca0,
@@ -48,7 +48,7 @@ export const worlds = [
   },
   {
     name: "Volcanic Island",
-    cost: 150,
+    cost: 1500,
     ground: 0x482932,
     rim: 0xff450d,
     fog: 0x61212b,
@@ -59,7 +59,7 @@ export const worlds = [
   },
   {
     name: "Low-Gravity Moon",
-    cost: 220,
+    cost: 2400,
     ground: 0x898995,
     rim: 0xceccff,
     fog: 0x262337,
@@ -71,8 +71,8 @@ export const worlds = [
 ];
 export const cars = [
   { name: "Comet GT", cost: 0, speed: 3 },
-  { name: "Viper RS", cost: 35, speed: 3.45 },
-  { name: "Solar X", cost: 105, speed: 3.9 },
+  { name: "Viper RS", cost: 300, speed: 3.45 },
+  { name: "Solar X", cost: 1200, speed: 3.9 },
 ];
 export const paints = ["#9aa7b8", "#ff3b22", "#00e7f7", "#ffb31b", "#ba75ff"];
 export const powers = ["Nitro", "Magnet", "Shield", "Blast", "Ramp"] as const;
@@ -86,16 +86,56 @@ export const defaultProfile = {
   bestLevel: 0,
   daily: "",
   ghost: true,
+  owned: [cars[0].name, worlds[0].name],
 };
 export type Profile = typeof defaultProfile;
+export type Item = (typeof cars)[number] | (typeof worlds)[number];
+
+// Items used to open once the balance reached these amounts. Only for upgrading
+// profiles saved before coins were spent.
+const oldPrices: Record<string, number> = {
+  "Viper RS": 35,
+  "Solar X": 105,
+  "Neon City": 25,
+  "Arabian Desert": 55,
+  "Frozen Wilderness": 95,
+  "Volcanic Island": 150,
+  "Low-Gravity Moon": 220,
+};
+
+export function upgradeProfile(saved: Partial<Profile>): Profile {
+  const next = { ...defaultProfile, ...saved };
+  if (saved.owned) return next;
+  const opened = Object.keys(oldPrices).filter(
+    (name) => oldPrices[name] <= next.coins,
+  );
+  next.owned = [
+    ...new Set([
+      ...defaultProfile.owned,
+      cars[next.car].name,
+      worlds[next.world].name,
+      ...opened,
+    ]),
+  ];
+  return next;
+}
+
+/** The profile after the purchase, or null when it is not possible. */
+export function buy(driver: Profile, item: Item): Profile | null {
+  if (driver.owned.includes(item.name) || driver.coins < item.cost) return null;
+  return {
+    ...driver,
+    coins: driver.coins - item.cost,
+    owned: [...driver.owned, item.name],
+  };
+}
 const profileKey = (name: string) => "palmageddon-v1:" + name.toLowerCase();
 
 export function profile(name: string): Profile {
   try {
-    return {
-      ...defaultProfile,
-      ...JSON.parse(localStorage.getItem(profileKey(name)) || "{}"),
-    };
+    return upgradeProfile(
+      JSON.parse(localStorage.getItem(profileKey(name)) || "{}"),
+    );
   } catch {
     return { ...defaultProfile };
   }
@@ -280,12 +320,13 @@ export type Hud = ReturnType<Round["hud"]> & { speed: number };
 
 /** The closest thing to aim for next: the unfinished level or an unlock. */
 export function nextTarget(
-  run: Pick<Hud, "level" | "goal" | "progress">,
+  run: { level: number; goal: Level["goal"]; progress: number },
   coins: number,
+  owned: string[],
 ) {
   const { kind, target } = run.goal;
   const unlock = [...cars, ...worlds]
-    .filter((item) => item.cost > coins)
+    .filter((item) => item.cost > coins && !owned.includes(item.name))
     .sort((a, b) => a.cost - b.cost)[0];
   if (unlock && coins / unlock.cost > run.progress / target)
     return plural(unlock.cost - coins, "coin") + " to " + unlock.name;

@@ -132,9 +132,14 @@ export default function Game() {
       hud.hits >= daily.goal && driver.daily !== daily.date ? 15 : 0;
     const coins = driver.coins + hud.coins + bonus;
     setBest(hud.score > driver.best);
-    setTarget(nextTarget(hud, coins));
+    setTarget(nextTarget(hud, coins, driver.owned));
     const unlocks = [...cars, ...worlds]
-      .filter((item) => item.cost > driver.coins && item.cost <= coins)
+      .filter(
+        (item) =>
+          !driver.owned.includes(item.name) &&
+          item.cost > driver.coins &&
+          item.cost <= coins,
+      )
       .map((item) => item.name);
     try {
       saveProfile(name, {
@@ -149,7 +154,7 @@ export default function Game() {
           (hud.coins + bonus) +
           " coins" +
           (bonus ? " · Daily complete" : "") +
-          (unlocks.length ? " · Unlocked " + unlocks.join(", ") : ""),
+          (unlocks.length ? " · You can now afford " + unlocks.join(", ") : ""),
       );
     } catch {
       setReward("Could not save coins");

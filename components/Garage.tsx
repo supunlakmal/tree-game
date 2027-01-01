@@ -1,6 +1,7 @@
 "use client";
 import { useRef, useState } from "react";
 import {
+  buy,
   cars,
   challenge,
   defaultProfile,
@@ -8,6 +9,7 @@ import {
   profile,
   saveProfile,
   worlds,
+  type Item,
   type Profile,
 } from "@/lib/game/arcade";
 const hex = (color: number) => "#" + color.toString(16).padStart(6, "0");
@@ -46,6 +48,10 @@ export default function Garage({ name }: { name: string }) {
     const next = { ...driver, ...patch };
     setDriver(next);
     if (name) saveProfile(name, next);
+  }
+  function choose(key: "car" | "world", i: number, item: Item) {
+    const next = driver.owned.includes(item.name) ? driver : buy(driver, item);
+    if (next) change({ ...next, [key]: i });
   }
   return (
     <>
@@ -86,14 +92,15 @@ export default function Garage({ name }: { name: string }) {
             <small>{key === "car" ? "Car · top speed" : "World"}</small>
             <div className="choices">
               {(key === "car" ? cars : worlds).map((item, i) => {
-                const locked = driver.coins < item.cost;
+                const owned = driver.owned.includes(item.name);
+                const locked = !owned && driver.coins < item.cost;
                 return (
                   <button
                     type="button"
                     key={item.name}
                     disabled={locked || !name}
                     aria-pressed={driver[key] === i}
-                    onClick={() => change({ [key]: i })}
+                    onClick={() => choose(key, i, item)}
                   >
                     {"sky" in item ? (
                       <i
@@ -113,13 +120,16 @@ export default function Garage({ name }: { name: string }) {
                     )}
                     {item.name}{" "}
                     <span>
-                      {locked
-                        ? "Locked · ◉ " + item.cost
-                        : key === "car"
-                          ? Math.round(cars[i].speed * 60) + " km/h"
-                          : driver.world === i
-                            ? "Selected"
-                            : "Open"}
+                      {key === "car" &&
+                        Math.round(cars[i].speed * 60) + " km/h · "}
+                      {owned
+                        ? driver[key] === i
+                          ? "Selected"
+                          : "Owned"
+                        : locked
+                          ? "◉ " + item.cost + " · need " +
+                            (item.cost - driver.coins)
+                          : "Buy ◉ " + item.cost}
                     </span>
                   </button>
                 );
@@ -152,7 +162,7 @@ export default function Garage({ name }: { name: string }) {
         </label>
         <p>
           {name
-            ? "Coins unlock rewards automatically on this device."
+            ? "Coins and purchases are kept on this device."
             : "Enter a driver name in the menu to customize."}
         </p>
         <button

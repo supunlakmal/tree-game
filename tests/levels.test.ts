@@ -110,6 +110,10 @@ test("the same events always give the same run", () => {
 test("the result points at the closest target", () => {
   const r = new Round();
   r.smash(7, 0, false);
-  assert.equal(nextTarget(r.hud() as never, 1), "1 palm from Level 2");
-  assert.equal(nextTarget(r.hud() as never, 34), "1 coin to Viper RS");
+  assert.equal(nextTarget(r.hud(), 1, []), "1 palm from Level 2");
+  assert.equal(nextTarget(r.hud(), 199, []), "1 coin to Neon City");
+  assert.equal(
+    nextTarget(r.hud(), 299, ["Neon City"]),
+    "1 coin to Viper RS",
+  );
 });
