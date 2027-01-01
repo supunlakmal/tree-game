@@ -1,4 +1,5 @@
 import { GAME_DURATION_SECONDS } from "./config";
+import { LEVEL_BONUS_SECONDS, levelAt, plural, remaining } from "./levels";
 
 export const worlds = [
   {
@@ -82,6 +83,7 @@ export const defaultProfile = {
   car: 0,
   paint: 0,
   best: 0,
+  bestLevel: 0,
   daily: "",
   ghost: true,
 };
@@ -106,7 +108,22 @@ export function challenge() {
   return { date, goal: 12 + (Math.floor(Date.parse(date) / 86400000) % 5) * 2 };
 }
 
+/** Moments the engine turns into sound and camera effects. */
+export type Cue =
+  | { kind: "chain"; value: number }
+  | { kind: "pickup"; power: Power }
+  | { kind: "gold" | "wreck" | "bust" | "jump" | "level" | "tick" };
+export type Tone =
+  "palm" | "gold" | "drift" | "pickup" | "patrol" | "bust" | "jump";
+
 export class Round {
+  level = 1;
+  rules = levelAt(1);
+  readonly cues: Cue[] = [];
+  tone: Tone = "palm";
+  private counted = 0;
+  private levelHits = 0;
+  private levelStart = 0;
   time = GAME_DURATION_SECONDS;
   elapsed = 0;
   hits = 0;
@@ -127,10 +144,33 @@ export class Round {
   }
   tick(dt: number) {
     this.elapsed += dt;
+    const before = Math.ceil(this.time);
     this.time = Math.max(0, this.time - dt);
+    const now = Math.ceil(this.time);
+    if (now < before && now > 0 && now <= 10) this.cues.push({ kind: "tick" });
     if (this.elapsed - this.lastHit > 4) this.chain = 0;
   }
-  notify(message: string) {
+  /** Chains only count palms hit since the level began. */
+  get progress() {
+    const { kind, target } = this.rules.goal;
+    return Math.min(
+      target,
+      kind === "chain" ? Math.min(this.chain, this.levelHits) : this.counted,
+    );
+  }
+  private advance() {
+    if (this.progress < this.rules.goal.target) return;
+    this.score += 1000 * this.level;
+    this.coins += 5 + this.level;
+    this.time += LEVEL_BONUS_SECONDS;
+    this.level++;
+    this.rules = levelAt(this.level);
+    this.counted = this.levelHits = 0;
+    this.levelStart = this.elapsed;
+    this.cues.push({ kind: "level" });
+  }
+  notify(message: string, tone: Tone) {
+    this.tone = tone;
     this.message = message;
     this.event++;
   }
@@ -145,23 +185,35 @@ export class Round {
     this.longest = Math.max(this.longest, this.chain);
     this.coins += count + gold * 4;
     this.score += points;
-    this.time += count;
+    const seconds = count * this.rules.secondsPerPalm;
+    this.time += seconds;
     this.notify(
       (gold ? "Gold! " : "") +
         (drift ? "Drift ×2 " : "") +
         "+" +
         points +
         "  +" +
-        count +
+        Number(seconds.toFixed(1)) +
         "s",
+      gold ? "gold" : drift ? "drift" : "palm",
     );
+    this.cues.push(
+      gold ? { kind: "gold" } : { kind: "chain", value: this.chain },
+    );
+    this.levelHits += count;
+    const { kind } = this.rules.goal;
+    if (kind === "palms") this.counted += count;
+    if (kind === "gold") this.counted += gold;
+    if (kind === "drift" && drift) this.counted += count;
+    this.advance();
   }
   pickup(kind: Power) {
     if (kind === "Nitro") this.nitro = this.elapsed + 4;
     if (kind === "Magnet") this.magnet = this.elapsed + 7;
     if (kind === "Shield") this.shield = this.elapsed + 8;
     if (kind === "Blast") this.blast = this.elapsed + 0.55;
-    this.notify(kind + "!");
+    this.notify(kind + "!", "pickup");
+    this.cues.push({ kind: "pickup", power: kind });
   }
   crash() {
     if (
@@ -171,13 +223,22 @@ export class Round {
     ) {
       this.score += 2500;
       this.coins += 5;
-      this.notify("Patrol wrecked +2500");
+      this.notify("Patrol wrecked +2500", "patrol");
+      this.cues.push({ kind: "wreck" });
+      if (this.rules.goal.kind === "wreck") this.counted++;
+      this.advance();
       return true;
     }
     this.chain = 0;
     this.time = Math.max(0, this.time - 4);
-    this.notify("Busted −4s");
+    this.notify("Busted −4s", "bust");
+    this.cues.push({ kind: "bust" });
     return false;
+  }
+  land() {
+    this.time += 5;
+    this.notify("Perfect jump +5s", "jump");
+    this.cues.push({ kind: "jump" });
   }
   hud() {
     const active = [
@@ -186,6 +247,11 @@ export class Round {
       ["Magnet", this.magnet, 7],
     ] as const;
     return {
+      level: this.level,
+      goal: this.rules.goal,
+      progress: this.progress,
+      banner: this.level > 1 && this.elapsed - this.levelStart < 1.6,
+      tone: this.tone,
       hits: this.hits,
       score: this.score,
       coins: this.coins,
@@ -211,3 +277,19 @@ export class Round {
   }
 }
 export type Hud = ReturnType<Round["hud"]> & { speed: number };
+
+/** The closest thing to aim for next: the unfinished level or an unlock. */
+export function nextTarget(
+  run: Pick<Hud, "level" | "goal" | "progress">,
+  coins: number,
+) {
+  const { kind, target } = run.goal;
+  const unlock = [...cars, ...worlds]
+    .filter((item) => item.cost > coins)
+    .sort((a, b) => a.cost - b.cost)[0];
+  if (unlock && coins / unlock.cost > run.progress / target)
+    return plural(unlock.cost - coins, "coin") + " to " + unlock.name;
+  return (
+    remaining(kind, target - run.progress) + " from Level " + (run.level + 1)
+  );
+}

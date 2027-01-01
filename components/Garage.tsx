@@ -73,6 +73,7 @@ export default function Garage({ name }: { name: string }) {
         <p>
           <strong>◉ {driver.coins} coins</strong> · Best{" "}
           {driver.best.toLocaleString()} pts
+          {driver.bestLevel > 0 && " · Level " + driver.bestLevel}
         </p>
         <small>Daily challenge</small>
         <p>

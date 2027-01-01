@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { Round, powers, Power } from "./arcade";
 import { PLANET_RADIUS as R } from "./config";
+import { PATROL_SPEED_STEP } from "./levels";
 import type { Car } from "./car";
 import { createCoupe, createWheel } from "./coupe";
 
@@ -110,6 +111,9 @@ export class Encounters extends THREE.Group {
     48,
   );
   private fragment = new THREE.Object3D();
+  /** Distance to the closest patrol, for the siren. */
+  nearest = Infinity;
+  private burstSize = 1;
   private burstAt = -1;
   private burstCenter = new THREE.Vector3();
 
@@ -128,7 +132,11 @@ export class Encounters extends THREE.Group {
     this.chips.frustumCulled = false;
   }
 
-  burst(time: number) {
+  burst(time: number, kind: "palm" | "gold" | "crash" | "wreck") {
+    this.burstSize = { palm: 1, gold: 1.35, crash: 1.2, wreck: 2 }[kind];
+    if (kind === "gold") this.chips.material.color.setRGB(5, 2.8, 0.3);
+    else if (kind === "wreck") this.chips.material.color.setRGB(1, 2.6, 6);
+    else this.chips.material.color.setRGB(3.2, 0.9, 0.2);
     this.burstAt = time;
     this.burstCenter.copy(this.driver);
   }
@@ -142,11 +150,13 @@ export class Encounters extends THREE.Group {
       const angle = i * 2.4;
       part.position
         .copy(this.burstCenter)
-        .addScaledVector(this.side, Math.cos(angle) * t * 60)
-        .addScaledVector(this.ahead, Math.sin(angle) * t * 45);
+        .addScaledVector(this.side, Math.cos(angle) * t * 60 * this.burstSize)
+        .addScaledVector(this.ahead, Math.sin(angle) * t * 45 * this.burstSize);
       part.position.setLength(R + 3 + t * (40 + (i % 7) * 10) - 145 * t * t);
       part.rotation.set(angle, t * i, t * 11);
-      part.scale.set(0.16, 0.2, 1.5).multiplyScalar(Math.max(0, 1 - t / 0.35));
+      part.scale.set(0.16, 0.2, 1.5).multiplyScalar(
+        this.burstSize * Math.max(0, 1 - t / 0.35),
+      );
       part.updateMatrix();
       this.chips.setMatrixAt(i, part.matrix);
     }
@@ -249,15 +259,14 @@ export class Encounters extends THREE.Group {
       car.jumpHeight = 4 * jump * (1 - jump) * (this.moon ? 42 : 24);
     else if (car.jumpHeight > 0) {
       car.jumpHeight = 0;
-      if (Math.abs(this.jumpHeading - car.angle) < 0.28 && car.speed > 2) {
-        round.time += 5;
-        round.notify("Perfect jump +5s");
-      }
+      if (Math.abs(this.jumpHeading - car.angle) < 0.28 && car.speed > 2)
+        round.land();
     }
     round.cops = 0;
+    this.nearest = Infinity;
     let collision = false;
     for (const [i, cop] of this.patrols.entries()) {
-      if (round.hits < [4, 14, 30][i] || round.elapsed < cop.ready) continue;
+      if (i >= round.rules.patrols || round.elapsed < cop.ready) continue;
       const mesh = cop.mesh;
       if (
         !cop.placed ||
@@ -277,19 +286,23 @@ export class Encounters extends THREE.Group {
         this.basis.makeBasis(this.direction, this.patrolSide, this.normal),
       );
       mesh.position
-        .addScaledVector(this.direction, dt * (83 + 9 * i))
+        .addScaledVector(this.direction,
+          dt * (round.rules.patrolSpeed + PATROL_SPEED_STEP * i),
+        )
         .setLength(R + 4);
+      const gap = mesh.position.distanceTo(this.driver);
+      this.nearest = Math.min(this.nearest, gap);
       const flash = Math.floor(round.elapsed * 6) % 2 === 0;
       mesh.getObjectByName("red")!.visible = flash;
       mesh.getObjectByName("blue")!.visible = !flash;
       if (
-        mesh.position.distanceToSquared(this.driver) <
-          (round.blast > round.elapsed ? 105 : 18) ** 2 &&
+        gap < (round.blast > round.elapsed ? 105 : 18) &&
         car.jumpHeight < 9
       ) {
         collision = true;
-        if (!round.crash()) car.speed *= 0.45;
-        this.burst(round.elapsed);
+        const wrecked = round.crash();
+        if (!wrecked) car.speed *= 0.45;
+        this.burst(round.elapsed, wrecked ? "wreck" : "crash");
         cop.ready = round.elapsed + 7;
         cop.placed = false;
         mesh.visible = false;

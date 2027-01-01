@@ -52,7 +52,11 @@ export class GameEngine {
   private frames = 0;
   private quality = 1;
   private driving = false;
-  readonly audio = new DriveAudio();
+  readonly audio: DriveAudio;
+  private baseFov = CAMERA_FOV;
+  private shake = 0;
+  private pulse = 0;
+  private readonly steady = new THREE.Vector3();
   private windTime = 0;
   private readonly worldUp = new THREE.Vector3(0, 0, 1);
 
@@ -65,6 +69,7 @@ export class GameEngine {
   private disposed = false;
 
   constructor(private readonly options: GameEngineOptions) {
+    this.audio = new DriveAudio(options.profile.world);
     this.palms = new PalmField(options.profile.world);
     this.encounters = new Encounters(
       options.profile.world === 5,
@@ -87,6 +92,10 @@ export class GameEngine {
 
   stop() {
     this.audio.pause();
+    this.halt();
+  }
+
+  private halt() {
     for (const key in this.keyState) this.keyState[key] = false;
     if (this.animationId !== undefined) {
       cancelAnimationFrame(this.animationId);
@@ -126,6 +135,8 @@ export class GameEngine {
     this.composer.passes.forEach((pass) => pass.dispose());
     this.composer.dispose();
     this.renderer.dispose();
+    // Instant retries would otherwise pile up live WebGL contexts.
+    this.renderer.forceContextLoss();
   }
 
   setKeyState(keyCode: number, isPressed: boolean) {
@@ -212,7 +223,8 @@ export class GameEngine {
     );
     this.renderer.setPixelRatio(ratio * this.quality);
     this.camera.aspect = width / Math.max(height, 1);
-    this.camera.fov = this.camera.aspect < 0.72 ? 77 : CAMERA_FOV;
+    this.baseFov = this.camera.aspect < 0.72 ? 77 : CAMERA_FOV;
+    this.camera.fov = this.baseFov;
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(width, height, false);
     this.composer.setPixelRatio(ratio * this.quality);
@@ -371,9 +383,13 @@ export class GameEngine {
         this.simulate(step);
         if (this.round.time <= 0) break;
       }
+      this.playCues();
       this.publish();
       if (this.round.time <= 0) {
-        this.stop();
+        this.halt();
+        this.audio.finish(
+          !this.options.replay && this.round.score > this.options.profile.best,
+        );
         return;
       }
     } else {
@@ -392,10 +408,42 @@ export class GameEngine {
       speed < 0
         ? this.keyState[40] || this.keyState[83]
         : this.keyState[38] || this.keyState[87];
-    this.audio.update(speed, Boolean(throttle), this.car.drifting);
+    this.audio.update(speed, Boolean(throttle), this.car.drifting, {
+      multiplier: this.round.multiplier,
+      patrol: this.encounters.nearest,
+    });
+    this.animateCamera(frame);
     this.skyAssets?.position.copy(this.camera.position);
     this.composer.render(frame);
+    // The car eases from the camera position, so the shake must not stick.
+    this.camera.position.copy(this.steady);
   };
+
+  private animateCamera(frame: number) {
+    this.steady.copy(this.camera.position);
+    if (this.reduce) return;
+    const fov = this.baseFov + (this.car.boost ? 11 : 0);
+    if (Math.abs(fov - this.camera.fov) > 0.01) {
+      this.camera.fov += (fov - this.camera.fov) * (1 - Math.exp(-6 * frame));
+      this.camera.updateProjectionMatrix();
+    }
+    this.pulse *= Math.exp(-4 * frame);
+    this.bloom.strength = 0.5 + this.pulse * 0.6;
+    this.shake *= Math.exp(-7 * frame);
+    if (this.shake < 0.02) return;
+    this.camera.translateX((Math.random() - 0.5) * this.shake);
+    this.camera.translateY((Math.random() - 0.5) * this.shake);
+  }
+
+  private playCues() {
+    for (const cue of this.round.cues.splice(0)) {
+      this.audio.cue(cue);
+      if (cue.kind === "bust") this.shake = 4;
+      if (cue.kind === "wreck") this.shake = 3;
+      if (cue.kind === "gold") this.shake = Math.max(this.shake, 1.4);
+      if (cue.kind === "level") this.pulse = 1;
+    }
+  }
 
   private simulate(step: number) {
     const { replay } = this.options;
@@ -430,7 +478,8 @@ export class GameEngine {
     const hits = this.palms.update(this.planetGroup, this.windTime, radius);
     if (hits) {
       r.smash(hits, this.palms.gold, this.car.drifting);
-      this.encounters.burst(r.elapsed);
+      this.encounters.burst(r.elapsed, this.palms.gold ? "gold" : "palm");
+      if (hits >= 3) this.shake = Math.max(this.shake, 2);
     }
     if (hits || collision) {
       this.audio.hit(Math.min(1, Math.abs(this.car.speed) / this.car.maxSpeed));

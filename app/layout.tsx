@@ -1,4 +1,5 @@
 import "./globals.css";
+import UiSounds from "@/components/UiSounds";
 
 export const metadata = {
   title: "Palmageddon",
@@ -13,7 +14,10 @@ export default function RootLayout({
 }) {
   return (
     <html lang="en">
-      <body>{children}</body>
+      <body>
+        {children}
+        <UiSounds />
+      </body>
     </html>
   );
 }

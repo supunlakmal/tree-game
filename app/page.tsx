@@ -47,7 +47,7 @@ export default function Home() {
         <p>
           Smash palms. Escape the cops.
           <br />
-          <strong>Every palm buys you one more second.</strong>
+          <strong>Palms buy time. Clear goals to level up.</strong>
         </p>
         <UsernameForm />
       </section>
