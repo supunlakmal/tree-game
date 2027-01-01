@@ -1,4 +1,5 @@
 "use client";
+import dynamic from "next/dynamic";
 import { useRef, useState } from "react";
 import {
   buy,
@@ -15,6 +16,11 @@ import { missionState, today, type MissionState } from "@/lib/game/missions";
 import { worldHints } from "@/lib/game/worldRules";
 import { buyOnline, changeDriver, isOnline } from "@/lib/online";
 import { Missions } from "./Missions";
+// Loaded when the garage opens, so the menu itself stays light.
+const Showroom = dynamic(() => import("./Showroom"), {
+  ssr: false,
+  loading: () => <div className="showroom" />,
+});
 const hex = (color: number) => "#" + color.toString(16).padStart(6, "0");
 
 function Coupe({ model, paint }: { model: number; paint: string }) {
@@ -47,6 +53,7 @@ export default function Garage({ name }: { name: string }) {
   const ref = useRef<HTMLDialogElement>(null);
   const [driver, setDriver] = useState(defaultProfile);
   const [note, setNote] = useState("");
+  const [open, setOpen] = useState(false);
   // Set on opening, because the page itself is built ahead of time.
   const [missions, setMissions] = useState<MissionState | null>(null);
   function change(patch: Partial<Profile>) {
@@ -76,12 +83,13 @@ export default function Garage({ name }: { name: string }) {
           setNote("");
           setDriver(saved);
           setMissions(missionState(saved.missions, today()));
+          setOpen(true);
           ref.current?.showModal();
         }}
       >
         Garage &amp; missions
       </button>
-      <dialog className="garage" ref={ref}>
+      <dialog className="garage" ref={ref} onClose={() => setOpen(false)}>
         <button
           type="button"
           aria-label="Close garage"
@@ -97,6 +105,7 @@ export default function Garage({ name }: { name: string }) {
           {driver.best.toLocaleString()} pts
           {driver.bestLevel > 0 && " · Level " + driver.bestLevel}
         </p>
+        {open && <Showroom model={driver.car} paint={paints[driver.paint]} />}
         <small>Daily missions</small>
         {missions && <Missions state={missions} />}
         {(["car", "world"] as const).map((key) => (

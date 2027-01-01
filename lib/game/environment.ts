@@ -182,7 +182,18 @@ const wind = new THREE.Vector3();
 const side = new THREE.Vector3();
 const basis = new THREE.Matrix4();
 export class PalmField extends THREE.InstancedMesh {
-  private falling: { tree: THREE.Object3D; start: number }[] = [];
+  private falling: {
+    tree: THREE.Object3D;
+    start: number;
+    /** Set when first drawn: where it flies and the axis it tumbles around. */
+    fling?: THREE.Vector3;
+    axis?: THREE.Vector3;
+  }[] = [];
+  /** Called once for each palm that was just knocked down. */
+  onFall?: (tree: THREE.Object3D, heading: THREE.Vector3) => void;
+  private heading = new THREE.Vector3();
+  private offset = new THREE.Vector3();
+  private tumble = new THREE.Matrix4();
   private trees: THREE.Object3D[] = [];
   private localDriver = new THREE.Vector3();
   private inverse = new THREE.Quaternion();
@@ -264,11 +275,14 @@ export class PalmField extends THREE.InstancedMesh {
   }
 
   /** Place the visible palms. Runs once per drawn frame. */
-  draw(planet: THREE.Group, time: number) {
+  draw(planet: THREE.Group, time: number, angle = 0) {
     this.localDriver
       .copy(up)
       .multiplyScalar(PLANET_RADIUS)
       .applyQuaternion(this.inverse.copy(planet.quaternion).invert());
+    this.heading
+      .set(Math.cos(angle), -Math.sin(angle), 0)
+      .applyQuaternion(this.inverse);
     this.count = 0;
     for (const tree of this.trees) {
       if (tree.position.distanceToSquared(this.localDriver) > 515 * 515)
@@ -287,15 +301,39 @@ export class PalmField extends THREE.InstancedMesh {
       );
     }
     for (let i = this.falling.length - 1; i >= 0; i--) {
-      const { tree, start } = this.falling[i];
-      const t = (time - start) / 0.42;
+      const fall = this.falling[i];
+      const { tree, start } = fall;
+      const seconds = time - start;
+      const t = seconds / 1.05;
       if (t >= 1) {
         this.falling.splice(i, 1);
         continue;
       }
+      if (!fall.fling) {
+        // Thrown forward and out to the side it was hit on.
+        this.offset.subVectors(tree.position, this.localDriver);
+        const normal = tree.position.clone().normalize();
+        const right = new THREE.Vector3().crossVectors(this.heading, normal);
+        const way = this.offset.dot(right) < 0 ? -1 : 1;
+        fall.fling = this.heading
+          .clone()
+          .multiplyScalar(this.offset.dot(this.heading) < -8 ? -0.6 : 1)
+          .addScaledVector(right, way * 0.75)
+          .applyQuaternion(tree.quaternion.clone().invert());
+        fall.axis = new THREE.Vector3(0, 0, 1).cross(fall.fling).normalize();
+        this.onFall?.(tree, this.heading);
+      }
+      const shrink = Math.min(1, (1 - t) * 3.2);
       this.sway
-        .makeRotationY(t * 1.75)
-        .scale(this.fallScale.setScalar(1 - t * t));
+        .makeTranslation(
+          fall.fling.x * 78 * seconds,
+          fall.fling.y * 78 * seconds,
+          Math.max(0, 30 * seconds - 42 * seconds * seconds),
+        )
+        .multiply(
+          this.tumble.makeRotationAxis(fall.axis!, Math.min(1.5, seconds * 2.9)),
+        )
+        .scale(this.fallScale.setScalar(shrink));
       this.setColorAt(
         this.count,
         tree.userData.gold ? this.goldColor : this.normalColor,

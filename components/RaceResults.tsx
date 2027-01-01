@@ -59,6 +59,13 @@ export function RaceResults({
   const record = finished && best && !replay;
   return (
     <>
+      {record && (
+        <div className="confetti" aria-hidden>
+          {Array.from({ length: 36 }, (_, i) => (
+            <i key={i} style={{ "--i": i } as React.CSSProperties} />
+          ))}
+        </div>
+      )}
       <div className="kicker">{record ? "New personal best" : name}</div>
       <h2>
         {!finished ? "Paused" : replay ? "Replay complete" : "Time’s up"}

@@ -2,6 +2,7 @@
 
 import { useRef } from "react";
 import UsernameForm from "@/components/UsernameForm";
+import MenuScene from "@/components/MenuScene";
 import Leaderboard from "@/components/Leaderboard";
 import { supabase } from "@/lib/supabase";
 
@@ -9,12 +10,7 @@ export default function Home() {
   const board = useRef<HTMLDialogElement>(null);
   return (
     <main className="menu">
-      <div className="scene" aria-hidden>
-        <div className="scene__shot">
-          <i />
-          <i />
-        </div>
-      </div>
+      <MenuScene />
       <header>
         <span className="brand">
           <i /> Palmageddon

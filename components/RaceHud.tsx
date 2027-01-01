@@ -1,5 +1,6 @@
 import type { Hud } from "@/lib/game/arcade";
 import { GAME_DURATION_SECONDS } from "@/lib/game/config";
+import { Ticker } from "./Ticker";
 import { Tips } from "./Tips";
 import { levelAt } from "@/lib/game/levels";
 
@@ -30,16 +31,23 @@ export function RaceHud({
   const goal = hud?.goal ?? levelAt(1).goal;
   const progress = hud?.progress ?? 0;
   const boss = goal.kind === "boss";
+  const boosting = !!hud?.buffs.some((buff) => buff.name === "Nitro");
   return (
     <>
       {!!hud?.storm && (
         <div className="sandstorm" style={{ opacity: hud.storm }} />
       )}
       {time <= 10 && <div className="danger" />}
+      {!!hud && hud.multiplier >= 4 && <div className="heat" />}
+      {hud?.tone === "bust" && hud.message && (
+        <div className="impact" key={"impact" + hud.event} />
+      )}
       <div className="hud">
         <div className="meter">
           <small>Score</small>
-          <b key={hud?.score}>{(hud?.score ?? 0).toLocaleString()}</b>
+          <b>
+            <Ticker value={hud?.score ?? 0} />
+          </b>
         </div>
         <div className={time <= 15 ? "timer urgent" : "timer"}>
           {Math.floor(time / 60)}:{String(time % 60).padStart(2, "0")}
@@ -147,13 +155,30 @@ export function RaceHud({
           {hud.message}
         </div>
       )}
-      <div className="speedo">
+      <div className={boosting ? "speedo speedo--boost" : "speedo"}>
         <svg viewBox="0 0 120 120" aria-hidden>
           <path pathLength="100" d="M26 94a48 48 0 1 1 68 0" />
           <path
             pathLength="100"
             d="M26 94a48 48 0 1 1 68 0"
             strokeDasharray={Math.min(100, (speed / topSpeed) * 100) + " 100"}
+          />
+          <path
+            className="speedo__ticks"
+            pathLength="100"
+            d="M31.6 88.4a40 40 0 1 1 56.8 0"
+          />
+          <line
+            x1="60"
+            y1="16"
+            x2="60"
+            y2="27"
+            style={{
+              transform:
+                "rotate(" +
+                (-135 + 270 * Math.min(1, speed / topSpeed)) +
+                "deg)",
+            }}
           />
         </svg>
         <b>{speed}</b>

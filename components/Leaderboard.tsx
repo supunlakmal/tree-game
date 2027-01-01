@@ -86,8 +86,12 @@ export default function Leaderboard() {
         <div className="leaderboard-empty">No scores yet. Set the first one!</div>
       ) : (
         <div className="leaderboard-list">
-          {rows.map((row) => (
-            <div key={row.username} className="leaderboard-entry">
+          {rows.map((row, i) => (
+            <div
+              key={row.username}
+              className="leaderboard-entry"
+              style={{ animationDelay: i * 45 + "ms" }}
+            >
               <div>{medals[row.place - 1] ?? "#" + row.place}</div>
               <div className="leaderboard-username">
                 {row.country && getCountryFlag(row.country) + " "}

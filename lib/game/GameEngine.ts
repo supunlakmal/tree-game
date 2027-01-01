@@ -12,6 +12,7 @@ import { CAMERA_FOV, PLANET_RADIUS } from "./config";
 import { DustParticleSystem } from "./dustParticleSystem";
 import { stormAt } from "./worldRules";
 import { createPlanetSurface, createSkyDome } from "./environment";
+import { Scenery, createLens, dustColor } from "./visuals";
 
 export interface GameEngineOptions {
   container: HTMLDivElement;
@@ -34,6 +35,8 @@ export class GameEngine {
   });
   private composer!: EffectComposer;
   private bloom!: UnrealBloomPass;
+  private lens!: ReturnType<typeof createLens>;
+  private scenery!: Scenery;
   private environment?: THREE.WebGLRenderTarget;
   private readonly clock = new THREE.Clock();
   private readonly dustSystem = new DustParticleSystem(220);
@@ -53,6 +56,13 @@ export class GameEngine {
   private shake = 0;
   private pulse = 0;
   private readonly steady = new THREE.Vector3();
+  private readonly steadyTurn = new THREE.Quaternion();
+  private readonly look = new THREE.Vector3();
+  private bank = 0;
+  private split = 0;
+  /** 1 while the opening shot circles the car, 0 once it is behind it. */
+  private opening = 0;
+  private openingTime = 0;
   private readonly worldUp = new THREE.Vector3(0, 0, 1);
 
   private resizeHandler?: () => void;
@@ -75,6 +85,7 @@ export class GameEngine {
       dust: this.dustSystem,
     });
     this.driving = !!options.replay;
+    this.opening = this.driving || this.reduce ? 0 : 1;
     this.initializeScene();
     this.initializeRenderer();
     this.initializeWorld();
@@ -191,12 +202,14 @@ export class GameEngine {
       this.renderer,
       new THREE.WebGLRenderTarget(1, 1, {
         type: THREE.HalfFloatType,
-        samples: this.phone ? 2 : 4,
+        samples: 2,
       }),
     );
     this.bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.5, 0.55, 1);
     this.composer.addPass(new RenderPass(this.scene, this.camera));
     this.composer.addPass(this.bloom);
+    this.lens = createLens(this.phone ? 4 : 6);
+    this.composer.addPass(this.lens);
     this.composer.addPass(new OutputPass());
     this.updateRendererSize();
     this.renderer.shadowMap.enabled = true;
@@ -290,6 +303,12 @@ export class GameEngine {
     this.scene.environmentIntensity = 1.5;
     this.scene.add(this.skyAssets);
     this.scene.add(this.dustSystem.points);
+    const { world: place } = this.options.profile;
+    this.dustSystem.points.material.uniforms.uColor.value = dustColor(place);
+    this.scenery = new Scenery(place, this.sim.palms.positions, this.phone);
+    this.sim.planet.add(this.scenery);
+    this.sim.palms.onFall = (tree, heading) =>
+      this.scenery.shatter(tree, heading, Math.abs(this.car.speed) * 60);
   }
 
   private initializePlayer() {
@@ -358,6 +377,7 @@ export class GameEngine {
         this.quality = next;
         // Bloom goes first and stays off for the run, then shadows.
         if (next < 0.8) this.bloom.enabled = false;
+        this.lens.enabled = next >= 0.7;
         this.renderer.shadowMap.enabled = next >= 0.7;
         this.updateRendererSize();
       }
@@ -391,7 +411,9 @@ export class GameEngine {
     } else {
       this.sim.idle(frame);
     }
-    this.sim.palms.draw(this.sim.planet, this.sim.windTime);
+    this.sim.palms.draw(this.sim.planet, this.sim.windTime, this.car.angle);
+    this.car.animate(frame);
+    this.scenery.update(frame, this.car, this.sim.planet);
     const speed = this.car.speed / this.car.maxSpeed;
     const throttle =
       speed < 0
@@ -411,22 +433,65 @@ export class GameEngine {
     this.composer.render(frame);
     // The car eases from the camera position, so the shake must not stick.
     this.camera.position.copy(this.steady);
+    this.camera.quaternion.copy(this.steadyTurn);
   };
 
   private animateCamera(frame: number) {
     this.steady.copy(this.camera.position);
+    this.steadyTurn.copy(this.camera.quaternion);
     if (this.reduce) return;
-    const fov = this.baseFov + (this.car.boost ? 11 : 0);
+    this.openingShot(frame);
+    const pace = Math.abs(this.car.speed) / this.car.maxSpeed;
+    const fov =
+      this.baseFov + Math.min(1, pace) * 5 + (this.car.boost ? 9 : 0);
     if (Math.abs(fov - this.camera.fov) > 0.01) {
       this.camera.fov += (fov - this.camera.fov) * (1 - Math.exp(-6 * frame));
       this.camera.updateProjectionMatrix();
     }
     this.pulse *= Math.exp(-4 * frame);
     this.bloom.strength = 0.5 + this.pulse * 0.6;
+    const ease = 1 - Math.exp(-5 * frame);
+    this.bank += (this.car.steering * this.car.speed * 1.5 - this.bank) * ease;
+    this.camera.rotateZ(this.bank);
+    const { uBlur, uSplit, uTime } = this.lens.uniforms;
+    const blur = Math.max(0, pace - 0.55) * 0.16 + (this.car.boost ? 0.07 : 0);
+    uBlur.value += (blur - uBlur.value) * ease;
+    this.split *= Math.exp(-5 * frame);
+    uSplit.value = this.split;
+    uTime.value += frame;
     this.shake *= Math.exp(-7 * frame);
     if (this.shake < 0.02) return;
     this.camera.translateX((Math.random() - 0.5) * this.shake);
     this.camera.translateY((Math.random() - 0.5) * this.shake);
+  }
+
+  /** Circles from the front of the car to the driving view. */
+  private openingShot(frame: number) {
+    if (this.opening <= 0) return;
+    this.openingTime += Math.min(frame, 0.05);
+    if (this.driving) this.opening *= Math.exp(-5.5 * frame);
+    else {
+      const t = Math.min(1, this.openingTime / 4.2);
+      this.opening = 1 - t * t * (3 - 2 * t);
+    }
+    if (this.opening < 0.002) {
+      this.opening = 0;
+      return;
+    }
+    const w = this.opening;
+    const { position, angle } = this.car;
+    const turn = Math.PI - angle + w * 2.55;
+    const distance = 43 - 12 * w;
+    this.camera.position.set(
+      position.x + Math.cos(turn) * distance,
+      position.y + Math.sin(turn) * distance,
+      position.z + 15 - 11 * w,
+    );
+    this.look
+      .set(Math.cos(angle), -Math.sin(angle), 0)
+      .multiplyScalar(95 * (1 - w) ** 2)
+      .add(position);
+    this.camera.lookAt(this.look);
   }
 
   private vibrate(kind: string) {
@@ -446,8 +511,14 @@ export class GameEngine {
     for (const cue of this.round.cues.splice(0)) {
       this.audio.cue(cue);
       this.vibrate(cue.kind);
-      if (cue.kind === "bust" || cue.kind === "burn") this.shake = 4;
-      if (cue.kind === "wreck" || cue.kind === "boss") this.shake = 3;
+      if (cue.kind === "bust" || cue.kind === "burn") {
+        this.shake = 4;
+        this.split = 0.022;
+      }
+      if (cue.kind === "wreck" || cue.kind === "boss") {
+        this.shake = 3;
+        this.split = 0.014;
+      }
       if (cue.kind === "gold") this.shake = Math.max(this.shake, 1.4);
       if (cue.kind === "level") this.pulse = 1;
     }

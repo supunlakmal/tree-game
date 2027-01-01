@@ -1255,3 +1255,357 @@ dialog [role="status"] {
   margin-top: 10px;
   color: #ffda70;
 }
+
+/* Menu: depth, embers and a staged entrance */
+.scene__depth {
+  position: absolute;
+  inset: -14px -26px;
+  transform: translate3d(var(--x, 0), var(--y, 0), 0);
+}
+.scene canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.menu section {
+  animation: none;
+}
+.menu section > *,
+.menu header,
+.menu footer {
+  animation: rise 0.7s cubic-bezier(0.16, 1, 0.3, 1) backwards;
+}
+.menu section > h1 {
+  animation: slam 0.75s cubic-bezier(0.16, 1, 0.3, 1) 0.08s backwards;
+}
+.menu section > p {
+  animation-delay: 0.26s;
+}
+.menu section > form {
+  animation-delay: 0.36s;
+}
+.menu footer {
+  animation-delay: 0.5s;
+}
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(22px);
+  }
+}
+@keyframes slam {
+  from {
+    opacity: 0;
+    transform: translateX(-70px) skewX(12deg);
+    filter: blur(9px);
+  }
+}
+.primary {
+  position: relative;
+  overflow: hidden;
+  background: linear-gradient(180deg, #ff5236, #dd2b15);
+  box-shadow:
+    0 7px 32px #e92f1c40,
+    inset 0 1px #ffffff47;
+}
+.primary:hover {
+  background: linear-gradient(180deg, #ff6a4b, #ee3a22);
+  box-shadow:
+    0 10px 44px #ff42297a,
+    inset 0 1px #ffffff59;
+}
+.primary:after {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 -60%;
+  width: 40%;
+  background: linear-gradient(90deg, #fff0, #ffffff59, #fff0);
+  transform: skewX(-22deg);
+  animation: sheen 4.5s ease-in-out 1.6s infinite;
+  pointer-events: none;
+}
+@keyframes sheen {
+  0% {
+    left: -60%;
+  }
+  28%,
+  100% {
+    left: 130%;
+  }
+}
+.primary svg {
+  transition: transform 0.25s;
+}
+.primary:hover svg {
+  transform: translateX(6px);
+}
+.secondary {
+  transition:
+    transform 0.18s,
+    background 0.2s,
+    border-color 0.2s;
+}
+.secondary:hover {
+  border-color: #ffffff80;
+  transform: translateY(-1px);
+}
+.field input {
+  transition:
+    border-color 0.2s,
+    box-shadow 0.2s;
+}
+.field input:focus {
+  border-color: var(--red);
+  box-shadow: 0 0 0 4px #ff442c2e;
+  outline: 0;
+}
+dialog,
+.panel {
+  background: linear-gradient(180deg, #171d2bf5, #0c1018fa);
+  box-shadow:
+    0 30px 90px #000c,
+    inset 0 1px #ffffff26;
+}
+dialog[open] {
+  animation: panel 0.38s cubic-bezier(0.16, 1, 0.3, 1);
+}
+dialog::backdrop {
+  background: #03050ab8;
+  backdrop-filter: blur(7px);
+  animation: fade 0.3s;
+}
+@keyframes panel {
+  from {
+    opacity: 0;
+    transform: translateY(30px) scale(0.96);
+  }
+}
+@keyframes fade {
+  from {
+    opacity: 0;
+  }
+}
+.leaderboard-entry {
+  animation: rise 0.45s cubic-bezier(0.16, 1, 0.3, 1) backwards;
+}
+
+/* Garage */
+.garage {
+  width: min(560px, 94vw);
+}
+.showroom {
+  height: clamp(150px, 29svh, 250px);
+  margin: 12px 0 2px;
+  border-radius: 12px;
+  overflow: hidden;
+  cursor: grab;
+  touch-action: pan-y;
+  background: radial-gradient(
+    ellipse at 50% 78%,
+    #43241f,
+    #141925 48%,
+    #0a0d14 78%
+  );
+}
+.showroom:active {
+  cursor: grabbing;
+}
+.showroom canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  animation: fade 0.6s;
+}
+.choices button {
+  transition:
+    transform 0.18s,
+    background 0.2s,
+    border-color 0.2s;
+}
+.choices button:not(:disabled):hover {
+  transform: translateY(-3px);
+  border-color: #ffffff59;
+}
+.swatches button:not(:disabled):hover {
+  transform: scale(1.14);
+}
+
+/* Race: fade in from black, then the gauges slide into place. */
+.race:after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  background: #000;
+  opacity: 0;
+  pointer-events: none;
+  animation: reveal 1.1s ease-out;
+}
+@keyframes reveal {
+  0%,
+  18% {
+    opacity: 1;
+  }
+}
+.hud {
+  animation: from-top 0.6s cubic-bezier(0.16, 1, 0.3, 1) backwards;
+}
+@keyframes from-top {
+  from {
+    opacity: 0;
+    transform: translateY(-34px);
+  }
+}
+.meter,
+.timer,
+.goal,
+.hud .secondary {
+  background: linear-gradient(180deg, #131b2acc, #060a12cc);
+  box-shadow:
+    0 6px 22px #0007,
+    inset 0 1px #ffffff24;
+}
+.meter b,
+.timer {
+  font-variant-numeric: tabular-nums;
+}
+.meter b {
+  animation: none;
+}
+.ticker {
+  display: inline-block;
+}
+.speedo path {
+  stroke-linecap: round;
+}
+.speedo path + path {
+  transition:
+    stroke-dasharray 0.12s linear,
+    stroke 0.3s;
+}
+.speedo .speedo__ticks {
+  stroke: #ffffff59;
+  stroke-width: 4;
+  stroke-linecap: butt;
+  stroke-dasharray: 0.5 9.45;
+  filter: none;
+}
+.speedo line {
+  stroke: #fff;
+  stroke-width: 3;
+  stroke-linecap: round;
+  transform-origin: 60px 60px;
+  transition: transform 0.12s linear;
+}
+.speedo--boost path:nth-child(2) {
+  stroke: #63eeff;
+  filter: drop-shadow(0 0 7px #63eeff);
+}
+.speedo--boost b {
+  color: #a9f5ff;
+  text-shadow: 0 0 18px #63eeffb0;
+}
+.heat,
+.impact {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.heat {
+  box-shadow: inset 0 0 130px #ff8a2466;
+  animation:
+    fade 0.5s,
+    danger 1.6s ease-in-out infinite;
+}
+.impact {
+  background: radial-gradient(ellipse, #ff2a1400 30%, #ff2a14b0);
+  animation: impact 0.55s ease-out forwards;
+}
+@keyframes impact {
+  to {
+    opacity: 0;
+  }
+}
+.point {
+  animation: score 0.8s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+@keyframes score {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, 16px) scale(1.5);
+  }
+  18%,
+  60% {
+    opacity: 1;
+    transform: translate(-50%, 0) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -46px) scale(0.96);
+  }
+}
+.veil {
+  background: radial-gradient(ellipse, #05080fa8, #03050ae6);
+  backdrop-filter: blur(9px);
+  animation: fade 0.45s;
+}
+.panel {
+  position: relative;
+  animation: panel 0.55s cubic-bezier(0.16, 1, 0.3, 1);
+}
+.missions i {
+  animation: fill 0.9s cubic-bezier(0.16, 1, 0.3, 1) 0.45s backwards;
+}
+@keyframes fill {
+  from {
+    transform: scaleX(0);
+  }
+}
+.panel > .confetti {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  border-radius: inherit;
+  pointer-events: none;
+  animation: none;
+}
+.confetti i {
+  position: absolute;
+  top: -14px;
+  left: calc(mod(var(--i) * 37, 100) * 1%);
+  width: 7px;
+  height: 12px;
+  background: hsl(calc(mod(var(--i) * 53, 60) * 1deg) 100% 62%);
+  opacity: 0;
+  animation: confetti calc(1.7s + mod(var(--i), 7) * 0.22s) cubic-bezier(0.2, 0.6, 0.6, 1)
+    calc(0.5s + mod(var(--i), 9) * 0.07s);
+}
+@keyframes confetti {
+  0% {
+    opacity: 1;
+  }
+  75% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(calc((mod(var(--i) * 29, 13) - 6) * 13px), 560px)
+      rotate(calc(260deg + var(--i) * 47deg));
+  }
+}
+@media (any-pointer: coarse) {
+  /* Blurring the whole screen is slow on phones. */
+  .veil,
+  dialog::backdrop {
+    backdrop-filter: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  *::before,
+  *::after {
+    animation: none !important;
+  }
+  .impact {
+    display: none;
+  }
+}

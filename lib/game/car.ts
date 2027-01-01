@@ -37,6 +37,13 @@ export class Car extends THREE.Object3D {
   /** Sideways push from a storm, in radians. */
   wind = 0;
   private travel = 0;
+  // Body movement is for show; the simulation never reads it.
+  private lastSpeed = 0;
+  private lastJump = 0;
+  private pitch = { at: 0, rate: 0 };
+  private roll = { at: 0, rate: 0 };
+  private heave = { at: 0, rate: 0 };
+  private rolled = 0;
   private chassis = new THREE.Group();
   private brake = new THREE.PointLight(0xff1a0a, 30, 36, 1.4);
   private lamps!: THREE.MeshBasicMaterial;
@@ -103,6 +110,52 @@ export class Car extends THREE.Object3D {
     this.jumpHeight = settled(this.jumpHeight);
   }
 
+  get braking() {
+    const { keyState } = this.options;
+    return !!(keyState[40] || keyState[83]) && this.speed > 1;
+  }
+
+  /** Lets the body lean, dive and bounce on its springs. Once per frame. */
+  animate(frame: number) {
+    const dt = Math.min(frame, 0.05);
+    if (dt <= 0) return;
+    for (const wheel of this.wheels)
+      if (wheel.position.x > 0) wheel.rotation.z = -this.steering * 38;
+    if (this.reducedMotion) return;
+    const push = THREE.MathUtils.clamp(
+      (this.speed - this.lastSpeed) / dt,
+      -5,
+      5,
+    );
+    if (this.lastJump > 0.6 && this.jumpHeight <= 0.6) this.heave.rate -= 17;
+    this.lastSpeed = this.speed;
+    this.lastJump = this.jumpHeight;
+    this.rolled += Math.abs(this.speed) * dt * 60;
+    const grounded = this.jumpHeight > 0.6 ? 0 : Math.abs(this.speed);
+    const bumps =
+      (Math.sin(this.rolled * 0.19) + Math.sin(this.rolled * 0.083 + 2)) *
+      0.035 *
+      grounded;
+    const spring = (s: { at: number; rate: number }, goal: number) => {
+      s.rate += ((goal - s.at) * 130 - s.rate * 12) * dt;
+      s.at += s.rate * dt;
+      return s.at;
+    };
+    this.chassis.rotation.y = spring(
+      this.pitch,
+      this.jumpHeight > 0.6 ? -0.07 : -push * 0.014,
+    );
+    this.chassis.rotation.x = spring(
+      this.roll,
+      -this.steering * this.speed * 2.7,
+    );
+    this.chassis.position.z = THREE.MathUtils.clamp(
+      spring(this.heave, bumps),
+      -0.9,
+      0.7,
+    );
+  }
+
   update(delta: number) {
     const { keyState, planetGroup, camera } = this.options;
     const deltaFactor = delta * 60;
@@ -143,9 +196,6 @@ export class Car extends THREE.Object3D {
     this.lamps.color.setScalar(braking ? 9 : 4);
     this.streak.material.opacity =
       (braking ? 1 : 0.5) * Math.max(0, 1 - this.jumpHeight / 5);
-    this.chassis.rotation.x = this.reducedMotion
-      ? 0
-      : -this.steering * this.speed * 1.6;
     this.angle += this.steering * this.speed * deltaFactor;
 
     if (this.ice)
@@ -298,6 +348,8 @@ export class Car extends THREE.Object3D {
       for (const x of [-7, 7]) {
         const wheel = createWheel(side);
         wheel.position.set(x, side * 5.05, -1.35);
+        // Steer first, then spin around the axle.
+        wheel.rotation.order = "ZYX";
         this.add(wheel);
         this.wheels.push(wheel);
       }
