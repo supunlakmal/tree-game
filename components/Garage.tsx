@@ -3,7 +3,6 @@ import { useRef, useState } from "react";
 import {
   buy,
   cars,
-  challenge,
   defaultProfile,
   paints,
   profile,
@@ -12,6 +11,8 @@ import {
   type Item,
   type Profile,
 } from "@/lib/game/arcade";
+import { missionState, today, type MissionState } from "@/lib/game/missions";
+import { Missions } from "./Missions";
 const hex = (color: number) => "#" + color.toString(16).padStart(6, "0");
 
 function Coupe({ model, paint }: { model: number; paint: string }) {
@@ -43,7 +44,8 @@ function Coupe({ model, paint }: { model: number; paint: string }) {
 export default function Garage({ name }: { name: string }) {
   const ref = useRef<HTMLDialogElement>(null);
   const [driver, setDriver] = useState(defaultProfile);
-  const daily = challenge();
+  // Set on opening, because the page itself is built ahead of time.
+  const [missions, setMissions] = useState<MissionState | null>(null);
   function change(patch: Partial<Profile>) {
     const next = { ...driver, ...patch };
     setDriver(next);
@@ -59,11 +61,13 @@ export default function Garage({ name }: { name: string }) {
         type="button"
         className="secondary garage-link"
         onClick={() => {
-          setDriver(profile(name));
+          const saved = profile(name);
+          setDriver(saved);
+          setMissions(missionState(saved.missions, today()));
           ref.current?.showModal();
         }}
       >
-        Garage &amp; challenges
+        Garage &amp; missions
       </button>
       <dialog className="garage" ref={ref}>
         <button
@@ -81,12 +85,8 @@ export default function Garage({ name }: { name: string }) {
           {driver.best.toLocaleString()} pts
           {driver.bestLevel > 0 && " · Level " + driver.bestLevel}
         </p>
-        <small>Daily challenge</small>
-        <p>
-          {driver.daily === daily.date
-            ? "Completed · 15 bonus coins earned"
-            : "Smash " + daily.goal + " palms in one run for 15 bonus coins."}
-        </p>
+        <small>Daily missions</small>
+        {missions && <Missions state={missions} />}
         {(["car", "world"] as const).map((key) => (
           <div key={key}>
             <small>{key === "car" ? "Car · top speed" : "World"}</small>

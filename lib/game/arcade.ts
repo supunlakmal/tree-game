@@ -1,5 +1,6 @@
 import { GAME_DURATION_SECONDS } from "./config";
 import { LEVEL_BONUS_SECONDS, levelAt, plural, remaining, type Level } from "./levels";
+import type { MissionState } from "./missions";
 
 export const worlds = [
   {
@@ -84,7 +85,11 @@ export const defaultProfile = {
   paint: 0,
   best: 0,
   bestLevel: 0,
-  daily: "",
+  missions: {
+    date: "",
+    progress: [0, 0, 0],
+    claimed: [false, false, false],
+  } as MissionState,
   ghost: true,
   owned: [cars[0].name, worlds[0].name],
 };
@@ -143,10 +148,6 @@ export function profile(name: string): Profile {
 export function saveProfile(name: string, data: Profile) {
   localStorage.setItem(profileKey(name), JSON.stringify(data));
 }
-export function challenge() {
-  const date = new Date().toISOString().slice(0, 10);
-  return { date, goal: 12 + (Math.floor(Date.parse(date) / 86400000) % 5) * 2 };
-}
 
 /** Moments the engine turns into sound and camera effects. */
 export type Cue =
@@ -167,6 +168,10 @@ export class Round {
   time = GAME_DURATION_SECONDS;
   elapsed = 0;
   hits = 0;
+  gold = 0;
+  drifts = 0;
+  wrecks = 0;
+  jumps = 0;
   score = 0;
   coins = 0;
   chain = 0;
@@ -240,6 +245,8 @@ export class Round {
     this.cues.push(
       gold ? { kind: "gold" } : { kind: "chain", value: this.chain },
     );
+    this.gold += gold;
+    if (drift) this.drifts += count;
     this.levelHits += count;
     const { kind } = this.rules.goal;
     if (kind === "palms") this.counted += count;
@@ -261,6 +268,7 @@ export class Round {
       this.nitro > this.elapsed ||
       this.blast > this.elapsed
     ) {
+      this.wrecks++;
       this.score += 2500;
       this.coins += 5;
       this.notify("Patrol wrecked +2500", "patrol");
@@ -276,6 +284,7 @@ export class Round {
     return false;
   }
   land() {
+    this.jumps++;
     this.time += 5;
     this.notify("Perfect jump +5s", "jump");
     this.cues.push({ kind: "jump" });
@@ -293,6 +302,10 @@ export class Round {
       banner: this.level > 1 && this.elapsed - this.levelStart < 1.6,
       tone: this.tone,
       hits: this.hits,
+      gold: this.gold,
+      drifts: this.drifts,
+      wrecks: this.wrecks,
+      jumps: this.jumps,
       score: this.score,
       coins: this.coins,
       chain: this.chain,

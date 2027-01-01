@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
 import type { Hud } from "@/lib/game/arcade";
+import type { MissionState } from "@/lib/game/missions";
+import { Missions } from "./Missions";
 
 function CountUp({ value }: { value: number }) {
   const [shown, setShown] = useState(0);
@@ -24,6 +26,7 @@ interface RaceResultsProps {
   best: boolean;
   bestLevel: number;
   target: string;
+  missions: MissionState | null;
   reward: string;
   status: string;
   copied: boolean;
@@ -42,6 +45,7 @@ export function RaceResults({
   best,
   bestLevel,
   target,
+  missions,
   reward,
   status,
   copied,
@@ -114,6 +118,7 @@ export function RaceResults({
         <>
           <strong>{reward}</strong>
           <small>{status}</small>
+          {missions && <Missions state={missions} />}
         </>
       )}
       {finished && (

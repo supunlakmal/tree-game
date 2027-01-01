@@ -18,12 +18,12 @@ import {
   worlds,
   profile,
   saveProfile,
-  challenge,
   nextTarget,
   type Hud,
   type Profile,
 } from "@/lib/game/arcade";
 import type { GameEngineOptions } from "@/lib/game/GameEngine";
+import { applyRun, today, type MissionState } from "@/lib/game/missions";
 import { saveScore } from "@/lib/scores";
 import { supabase } from "@/lib/supabase";
 
@@ -56,6 +56,7 @@ export default function Game() {
   const [reward, setReward] = useState("");
   const [best, setBest] = useState(false);
   const [target, setTarget] = useState("");
+  const [missions, setMissions] = useState<MissionState | null>(null);
   const [music, setMusic] = useState(true);
   const [copied, setCopied] = useState(false);
   const recording = useRef<number[]>([]);
@@ -102,6 +103,7 @@ export default function Game() {
     setBest(false);
     setReward("");
     setTarget("");
+    setMissions(null);
     setCopied(false);
     setStatus("Saving score…");
     setOptions({
@@ -127,9 +129,9 @@ export default function Game() {
     saved.current = true;
     recording.current = engine.current?.inputs || [];
     const driver = profile(name);
-    const daily = challenge();
-    const bonus =
-      hud.hits >= daily.goal && driver.daily !== daily.date ? 15 : 0;
+    const daily = applyRun(driver.missions, today(), hud);
+    const bonus = daily.coins;
+    setMissions(daily.state);
     const coins = driver.coins + hud.coins + bonus;
     setBest(hud.score > driver.best);
     setTarget(nextTarget(hud, coins, driver.owned));
@@ -147,13 +149,13 @@ export default function Game() {
         coins,
         best: Math.max(driver.best, hud.score),
         bestLevel: Math.max(driver.bestLevel, hud.level),
-        daily: bonus ? daily.date : driver.daily,
+        missions: daily.state,
       });
       setReward(
         "+" +
           (hud.coins + bonus) +
           " coins" +
-          (bonus ? " · Daily complete" : "") +
+          (bonus ? " · " + bonus + " from missions" : "") +
           (unlocks.length ? " · You can now afford " + unlocks.join(", ") : ""),
       );
     } catch {
@@ -280,6 +282,7 @@ export default function Game() {
                 best={best}
                 bestLevel={options?.profile.bestLevel ?? 0}
                 target={target}
+                missions={missions}
                 reward={reward}
                 status={status}
                 copied={copied}
