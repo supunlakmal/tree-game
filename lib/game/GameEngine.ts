@@ -513,7 +513,8 @@ export class GameEngine {
     ].join("/");
     if (key !== this.lastHud) {
       this.lastHud = key;
-      this.options.onHud({ ...r.hud(), speed });
+      const storm = stormAt(this.options.profile.world, r.elapsed);
+      this.options.onHud({ ...r.hud(), speed, storm });
     }
   }
 }

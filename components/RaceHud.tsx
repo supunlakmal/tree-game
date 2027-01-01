@@ -31,6 +31,9 @@ export function RaceHud({
   const boss = goal.kind === "boss";
   return (
     <>
+      {!!hud?.storm && (
+        <div className="sandstorm" style={{ opacity: hud.storm }} />
+      )}
       {time <= 10 && <div className="danger" />}
       <div className="hud">
         <div className="meter">

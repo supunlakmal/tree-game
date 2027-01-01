@@ -1147,3 +1147,38 @@ button:disabled .preview {
   font-style: normal;
   color: #c8ccd4;
 }
+
+/* Desert storm: haze over the sky with sand streaks blowing across. */
+.sandstorm {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  background: linear-gradient(#c98a4ecc, #c98a4e99 45%, #b8743a40);
+  transition: opacity 0.2s linear;
+}
+.sandstorm:before {
+  content: "";
+  position: absolute;
+  inset: -20% -60%;
+  background:
+    repeating-linear-gradient(
+      172deg,
+      #0000 0 23px,
+      #ffe1ab3d 25px,
+      #0000 29px 61px
+    ),
+    repeating-linear-gradient(
+      176deg,
+      #0000 0 41px,
+      #7a4a2240 46px,
+      #0000 57px 97px
+    );
+  mask: repeating-linear-gradient(90deg, #000 0 90px, #0003 210px 260px, #000 380px);
+  animation: sand 0.9s linear infinite;
+}
+@keyframes sand {
+  to {
+    transform: translateX(-380px);
+  }
+}

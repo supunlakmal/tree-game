@@ -381,7 +381,7 @@ export class Round {
     };
   }
 }
-export type Hud = ReturnType<Round["hud"]> & { speed: number };
+export type Hud = ReturnType<Round["hud"]> & { speed: number; storm: number };
 
 /** The closest thing to aim for next: the unfinished level or an unlock. */
 export function nextTarget(
