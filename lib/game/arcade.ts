@@ -1,5 +1,7 @@
 import { GAME_DURATION_SECONDS } from "./config";
-import { LEVEL_BONUS_SECONDS, levelAt, plural, remaining, type Level } from "./levels";
+import {
+  BOSS,
+  LEVEL_BONUS_SECONDS, levelAt, plural, remaining, type Level } from "./levels";
 import type { MissionState } from "./missions";
 
 export const worlds = [
@@ -153,7 +155,7 @@ export function saveProfile(name: string, data: Profile) {
 export type Cue =
   | { kind: "chain"; value: number }
   | { kind: "pickup"; power: Power }
-  | { kind: "gold" | "wreck" | "bust" | "jump" | "level" | "tick" };
+  | { kind: "gold" | "wreck" | "bust" | "jump" | "level" | "tick" | "boss" };
 export type Tone =
   "palm" | "gold" | "drift" | "pickup" | "patrol" | "bust" | "jump";
 
@@ -165,6 +167,15 @@ export class Round {
   private counted = 0;
   private levelHits = 0;
   private levelStart = 0;
+  /** The boss cannot be hit, or hit the player, before this time. */
+  bossSafe = 0;
+  get protected() {
+    return (
+      this.shield > this.elapsed ||
+      this.nitro > this.elapsed ||
+      this.blast > this.elapsed
+    );
+  }
   time = GAME_DURATION_SECONDS;
   elapsed = 0;
   hits = 0;
@@ -205,6 +216,12 @@ export class Round {
   }
   private advance() {
     if (this.progress < this.rules.goal.target) return;
+    if (this.rules.goal.kind === "boss") {
+      this.wrecks++;
+      this.score += BOSS.score;
+      this.coins += BOSS.coins;
+      this.notify("Boss wrecked +" + BOSS.score, "patrol");
+    }
     this.score += 1000 * this.level;
     this.coins += 5 + this.level;
     this.time += LEVEL_BONUS_SECONDS;
@@ -263,11 +280,7 @@ export class Round {
     this.cues.push({ kind: "pickup", power: kind });
   }
   crash() {
-    if (
-      this.shield > this.elapsed ||
-      this.nitro > this.elapsed ||
-      this.blast > this.elapsed
-    ) {
+    if (this.protected) {
       this.wrecks++;
       this.score += 2500;
       this.coins += 5;
@@ -277,6 +290,20 @@ export class Round {
       this.advance();
       return true;
     }
+    return this.bust();
+  }
+  /** Contact with the boss. Returns whether the player won the exchange. */
+  strikeBoss() {
+    this.bossSafe = this.elapsed + BOSS.safe;
+    if (!this.protected) return this.bust();
+    this.time += BOSS.hitSeconds;
+    this.counted++;
+    this.notify("Boss hit +" + BOSS.hitSeconds + "s", "patrol");
+    this.cues.push({ kind: "boss" });
+    this.advance();
+    return true;
+  }
+  private bust() {
     this.chain = 0;
     this.time = Math.max(0, this.time - 4);
     this.notify("Busted −4s", "bust");

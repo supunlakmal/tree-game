@@ -110,6 +110,11 @@ export class Synth {
         this.noise(0.45, 0.4, 1300);
         this.run([7, 12], 0.09, 0.3, 0.14);
         break;
+      case "boss":
+        this.tone(90, 0.6, 0.6, { to: 30, type: "sine" });
+        this.noise(0.35, 0.45, 900);
+        this.tone(360, 0.3, 0.14, { to: 180, type: "sawtooth", cutoff: 1500 });
+        break;
       case "bust":
         this.tone(240, 0.5, 0.2, { to: 70, type: "sawtooth", cutoff: 900 });
         this.noise(0.3, 0.4, 500);
@@ -131,9 +136,19 @@ export class Synth {
   }
 
   /** One sixteenth of the music bar. Layers join as the multiplier rises. */
-  step(index: number, at: number, root: number, multiplier: number) {
+  step(index: number, at: number, root: number, multiplier: number, boss = false) {
     const beat = index % 16;
-    const bass = semitone(root, [0, 0, -4, -2][Math.floor(index / 16) % 4]);
+    const bass = semitone(root, (boss ? [0, 1, 0, -1] : [0, 0, -4, -2])[Math.floor(index / 16) % 4]);
+    // Boss fights add off-beat drums and a clashing stab.
+    if (boss && beat % 4 === 2)
+      this.tone(110, 0.14, 0.4, { at, to: 45, type: "sine" });
+    if (boss && (beat === 6 || beat === 14))
+      for (const n of [12, 13, 18])
+        this.tone(semitone(root * 2, n), 0.18, 0.07, {
+          at,
+          type: "sawtooth",
+          cutoff: 1400,
+        });
     if (beat % 4 === 0) this.tone(135, 0.2, 0.55, { at, to: 42, type: "sine" });
     if (beat % 8 === 4) this.noise(0.13, 0.2, 1900, at);
     if (beat % 2 === 0) this.noise(0.035, 0.07, 7500, at, "highpass");

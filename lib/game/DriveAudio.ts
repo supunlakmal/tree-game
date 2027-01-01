@@ -128,7 +128,7 @@ export class DriveAudio {
     velocity: number,
     accelerating: boolean,
     drifting: boolean,
-    mood: { multiplier: number; patrol: number },
+    mood: { multiplier: number; patrol: number; boss: boolean },
   ) {
     const ctx = this.context;
     if (!ctx || !this.motor || !this.exhaust || this.muted || !this.active)
@@ -140,7 +140,7 @@ export class DriveAudio {
       now,
       0.12,
     );
-    this.playMusic(now, mood.multiplier);
+    this.playMusic(now, mood.multiplier, mood.boss);
     const speed = Math.abs(velocity);
     // Separate upshift and downshift speeds keep turns from triggering repeated shifts.
     const previous = this.gear;
@@ -172,7 +172,7 @@ export class DriveAudio {
   }
 
   // Schedule slightly ahead so a slow frame never breaks the beat.
-  private playMusic(now: number, multiplier: number) {
+  private playMusic(now: number, multiplier: number, boss: boolean) {
     if (!this.music || !this.band) return;
     if (this.nextStep < now) this.nextStep = now + 0.04;
     while (this.nextStep < now + 0.2) {
@@ -181,6 +181,7 @@ export class DriveAudio {
         this.nextStep,
         roots[this.world] ?? roots[0],
         multiplier,
+        boss,
       );
       this.nextStep += STEP;
     }

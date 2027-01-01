@@ -28,6 +28,7 @@ export function RaceHud({
   const level = hud?.level ?? 1;
   const goal = hud?.goal ?? levelAt(1).goal;
   const progress = hud?.progress ?? 0;
+  const boss = goal.kind === "boss";
   return (
     <>
       {time <= 10 && <div className="danger" />}
@@ -81,22 +82,32 @@ export function RaceHud({
           </button>
         </div>
       </div>
-      <div className="goal">
+      <div className={boss ? "goal goal--boss" : "goal"}>
         <div>
-          <small>Level {level}</small>
+          <small>{boss && "Boss · "}Level {level}</small>
           <b>
-            {progress}/{goal.target}
+            {boss
+              ? goal.target - progress + " left"
+              : progress + "/" + goal.target}
           </b>
         </div>
         {goal.label}
         <i
           key={level}
-          style={{ transform: "scaleX(" + progress / goal.target + ")" }}
+          style={{
+            transform:
+              "scaleX(" +
+              (boss ? 1 - progress / goal.target : progress / goal.target) +
+              ")",
+          }}
         />
       </div>
       {hud?.banner && (
-        <div className="banner" key={"level" + level} role="status">
-          <b>Level {level}</b>
+        <div
+          className={boss ? "banner banner--boss" : "banner"}
+          key={"level" + level} role="status"
+        >
+          <b>{boss ? "Boss" : "Level " + level}</b>
           +{LEVEL_BONUS_SECONDS}s · {goal.label}
         </div>
       )}

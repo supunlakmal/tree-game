@@ -57,12 +57,14 @@ test("drift, gold and wreck goals only move on their own event", () => {
   drift.smash(5, 0, true);
   assert.equal(drift.level, 5);
 
-  const patrol = at(5);
+  const patrol = at(11);
+  assert.equal(patrol.rules.goal.kind, "wreck");
   patrol.smash(9, 2, true);
   patrol.crash();
   assert.equal(patrol.progress, 0);
   wreck(patrol);
-  assert.equal(patrol.level, 6);
+  wreck(patrol);
+  assert.equal(patrol.level, 12);
 
   const gold = at(6);
   gold.smash(9, 1, true);
@@ -83,6 +85,8 @@ test("difficulty stays within its caps", () => {
     assert.ok(l.goal.target >= 1 && l.goal.target <= 40);
     assert.ok(l.secondsPerPalm >= 0.35 && l.secondsPerPalm <= seconds);
     assert.ok(l.patrols <= 3);
+    assert.equal(l.goal.kind === "boss", n % 5 === 0);
+    if (l.goal.kind === "boss") assert.ok(l.goal.target >= 3 && l.goal.target <= 6);
     assert.ok(l.patrolSpeed + PATROL_SPEED_STEP * 2 < 180);
     if (l.goal.kind === "wreck") assert.ok(l.patrols > 0);
     seconds = l.secondsPerPalm;

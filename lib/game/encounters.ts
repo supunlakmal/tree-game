@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { Round, powers, Power } from "./arcade";
 import { PLANET_RADIUS as R } from "./config";
-import { PATROL_SPEED_STEP } from "./levels";
+import { BOSS, PATROL_SPEED_STEP } from "./levels";
 import type { Car } from "./car";
 import { createCoupe, createWheel } from "./coupe";
 
@@ -34,8 +34,8 @@ function pickup(index: number) {
   );
 }
 
-function patrol() {
-  const { group, lamps } = createCoupe({ paint: 0x0b0e14, police: true });
+function patrol(paint = 0x0b0e14) {
+  const { group, lamps } = createCoupe({ paint, police: true });
   lamps.color.setScalar(2.2);
   for (const side of [-1, 1]) {
     for (const x of [-7, 7]) {
@@ -97,6 +97,8 @@ export class Encounters extends THREE.Group {
     ready: 0,
     placed: false,
   }));
+  private boss = patrol(0xb3120a);
+  private bossPlaced = false;
   private jumpStart = -10;
   private jumpHeading = 0;
   private sequence = 0;
@@ -126,7 +128,9 @@ export class Encounters extends THREE.Group {
       item.mesh.visible = false;
       this.add(item.mesh);
     }
-    this.add(this.ghost, this.chips);
+    this.boss.scale.setScalar(1.55);
+    this.boss.visible = false;
+    this.add(this.ghost, this.chips, this.boss);
     this.ghost.visible = false;
     this.chips.count = 0;
     this.chips.frustumCulled = false;
@@ -209,6 +213,56 @@ export class Encounters extends THREE.Group {
       this.ghost.position.distanceToSquared(this.driver) > 24 ** 2;
   }
 
+  /** Face the player, move by step and return the distance left. */
+  private chase(
+    mesh: THREE.Object3D,
+    step: number,
+    time: number,
+    height: number,
+  ) {
+    this.normal.copy(mesh.position).normalize();
+    this.direction
+      .subVectors(this.driver, mesh.position)
+      .projectOnPlane(this.normal)
+      .normalize();
+    this.patrolSide.crossVectors(this.normal, this.direction);
+    mesh.quaternion.setFromRotationMatrix(
+      this.basis.makeBasis(this.direction, this.patrolSide, this.normal),
+    );
+    mesh.position.addScaledVector(this.direction, step).setLength(height);
+    const gap = mesh.position.distanceTo(this.driver);
+    this.nearest = Math.min(this.nearest, gap);
+    const flash = Math.floor(time * 6) % 2 === 0;
+    mesh.getObjectByName("red")!.visible = flash;
+    mesh.getObjectByName("blue")!.visible = !flash;
+    return gap;
+  }
+
+  private updateBoss(car: Car, round: Round, dt: number) {
+    if (round.rules.goal.kind !== "boss") {
+      this.boss.visible = this.bossPlaced = false;
+      return false;
+    }
+    if (
+      !this.bossPlaced ||
+      this.boss.position.distanceToSquared(this.driver) > 330 ** 2
+    ) {
+      this.place(this.boss, 260, 0);
+      this.bossPlaced = true;
+    }
+    const wait = round.bossSafe - round.elapsed;
+    // Thrown back for a moment after a hit, then the chase resumes.
+    const speed = wait > BOSS.safe - 0.9 ? -BOSS.speed * 1.6 : BOSS.speed;
+    const gap = this.chase(this.boss, dt * speed, round.elapsed, R + 6);
+    this.boss.visible = wait <= 0 || Math.floor(round.elapsed * 10) % 2 === 0;
+    const reach = round.blast > round.elapsed ? 105 : 25;
+    if (!dt || wait > 0 || gap > reach || car.jumpHeight > 12) return false;
+    const won = round.strikeBoss();
+    if (!won) car.speed *= 0.45;
+    this.burst(round.elapsed, won ? "wreck" : "crash");
+    return true;
+  }
+
   update(
     planet: THREE.Group,
     camera: THREE.Camera,
@@ -250,7 +304,10 @@ export class Encounters extends THREE.Group {
       if (dt && mesh.position.distanceToSquared(this.driver) < reach ** 2) {
         this.collect(kind, car, round);
         mesh.visible = false;
-        token.ready = round.elapsed + 6;
+        // Goals that need a power-up should not stall waiting for one.
+        const { kind: goal } = round.rules.goal;
+        token.ready =
+          round.elapsed + (goal === "boss" || goal === "wreck" ? 3 : 6);
         token.placed = false;
       }
     }
@@ -264,10 +321,14 @@ export class Encounters extends THREE.Group {
     }
     round.cops = 0;
     this.nearest = Infinity;
-    let collision = false;
+    let collision = this.updateBoss(car, round, dt);
     for (const [i, cop] of this.patrols.entries()) {
-      if (i >= round.rules.patrols || round.elapsed < cop.ready) continue;
       const mesh = cop.mesh;
+      if (i >= round.rules.patrols) {
+        mesh.visible = cop.placed = false;
+        continue;
+      }
+      if (round.elapsed < cop.ready) continue;
       if (
         !cop.placed ||
         mesh.position.distanceToSquared(this.driver) > 390 ** 2
@@ -276,25 +337,12 @@ export class Encounters extends THREE.Group {
         cop.placed = true;
       }
       round.cops++;
-      this.normal.copy(mesh.position).normalize();
-      this.direction
-        .subVectors(this.driver, mesh.position)
-        .projectOnPlane(this.normal)
-        .normalize();
-      this.patrolSide.crossVectors(this.normal, this.direction);
-      mesh.quaternion.setFromRotationMatrix(
-        this.basis.makeBasis(this.direction, this.patrolSide, this.normal),
+      const gap = this.chase(
+        mesh,
+        dt * (round.rules.patrolSpeed + PATROL_SPEED_STEP * i),
+        round.elapsed,
+        R + 4,
       );
-      mesh.position
-        .addScaledVector(this.direction,
-          dt * (round.rules.patrolSpeed + PATROL_SPEED_STEP * i),
-        )
-        .setLength(R + 4);
-      const gap = mesh.position.distanceTo(this.driver);
-      this.nearest = Math.min(this.nearest, gap);
-      const flash = Math.floor(round.elapsed * 6) % 2 === 0;
-      mesh.getObjectByName("red")!.visible = flash;
-      mesh.getObjectByName("blue")!.visible = !flash;
       if (
         gap < (round.blast > round.elapsed ? 105 : 18) &&
         car.jumpHeight < 9

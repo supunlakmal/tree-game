@@ -1,4 +1,4 @@
-export type GoalKind = "palms" | "chain" | "drift" | "wreck" | "gold";
+export type GoalKind = "palms" | "chain" | "drift" | "wreck" | "gold" | "boss";
 export interface Level {
   goal: { kind: GoalKind; target: number; label: string };
   secondsPerPalm: number;
@@ -9,6 +9,15 @@ export interface Level {
 
 export const LEVEL_BONUS_SECONDS = 10;
 export const PATROL_SPEED_STEP = 9;
+export const BOSS = {
+  every: 5,
+  speed: 120,
+  /** Seconds it cannot be hit again. */
+  safe: 2.5,
+  hitSeconds: 4,
+  coins: 25,
+  score: 5000,
+};
 
 // Kind, target, seconds per palm, patrols.
 const opening: [GoalKind, number, number, number][] = [
@@ -16,7 +25,7 @@ const opening: [GoalKind, number, number, number][] = [
   ["palms", 12, 1, 1],
   ["chain", 6, 1, 1],
   ["drift", 5, 0.8, 1],
-  ["wreck", 1, 0.8, 2],
+  ["boss", 3, 0.8, 0],
   ["gold", 2, 0.8, 2],
   ["chain", 10, 0.6, 2],
 ];
@@ -36,6 +45,7 @@ function label(kind: GoalKind, n: number) {
   if (kind === "chain") return "Chain " + plural(n, "palm");
   if (kind === "drift") return "Drift into " + plural(n, "palm");
   if (kind === "gold") return "Smash " + plural(n, "gold palm");
+  if (kind === "boss") return "Ram the boss with a power-up";
   return "Wreck " + plural(n, "patrol") + " with a power-up";
 }
 
@@ -44,18 +54,26 @@ export function remaining(kind: GoalKind, n: number) {
   if (kind === "chain") return plural(n, "chained palm");
   if (kind === "drift") return plural(n, "drift palm");
   if (kind === "gold") return plural(n, "gold palm");
+  if (kind === "boss") return plural(n, "boss hit");
   return plural(n, kind === "wreck" ? "patrol" : "palm");
 }
 
 export function levelAt(n: number): Level {
   let [kind, target, secondsPerPalm, patrols] = opening[n - 1] ?? opening[6];
   if (n > opening.length) {
-    const i = n - opening.length - 1;
+    // Boss levels sit on top of the goal cycle and do not use up a turn.
+    const bosses = Math.floor(n / BOSS.every) - 1;
+    const i = n - opening.length - 1 - bosses;
     const [next, first, step, cap] = cycle[i % cycle.length];
     kind = next;
     target = Math.min(cap, first + step * Math.floor(i / cycle.length));
-    secondsPerPalm = Math.max(0.35, 0.6 - 0.05 * (i + 1));
+    secondsPerPalm = Math.max(0.35, 0.6 - 0.05 * (n - opening.length));
     patrols = 3;
+    if (n % BOSS.every === 0) {
+      kind = "boss";
+      target = Math.min(6, 2 + n / BOSS.every);
+      patrols = 0;
+    }
   }
   return {
     goal: { kind, target, label: label(kind, target) },

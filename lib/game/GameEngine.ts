@@ -411,6 +411,7 @@ export class GameEngine {
     this.audio.update(speed, Boolean(throttle), this.car.drifting, {
       multiplier: this.round.multiplier,
       patrol: this.encounters.nearest,
+      boss: this.round.rules.goal.kind === "boss",
     });
     this.animateCamera(frame);
     this.skyAssets?.position.copy(this.camera.position);
@@ -439,7 +440,7 @@ export class GameEngine {
     for (const cue of this.round.cues.splice(0)) {
       this.audio.cue(cue);
       if (cue.kind === "bust") this.shake = 4;
-      if (cue.kind === "wreck") this.shake = 3;
+      if (cue.kind === "wreck" || cue.kind === "boss") this.shake = 3;
       if (cue.kind === "gold") this.shake = Math.max(this.shake, 1.4);
       if (cue.kind === "level") this.pulse = 1;
     }

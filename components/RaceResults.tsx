@@ -104,6 +104,7 @@ export function RaceResults({
               Patrol hits cost 4s. Ram them with nitro, shield or blast for
               2,500 pts.
             </p>
+            <p>Every fifth level is a boss. Ram it with a power-up active.</p>
             <p>
               Magnet widens your reach. Take a ramp fast and land straight for
               +5s.

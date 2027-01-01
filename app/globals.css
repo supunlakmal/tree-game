@@ -1125,3 +1125,17 @@ button:disabled .preview {
 .missions .done i {
   background: #5cffb1;
 }
+
+/* Boss levels */
+.goal--boss {
+  border-color: #ff442c;
+}
+.goal--boss small,
+.goal--boss div b,
+.banner--boss b {
+  color: #ff6849;
+}
+.goal--boss i {
+  height: 8px;
+  background: #ff442c;
+}
