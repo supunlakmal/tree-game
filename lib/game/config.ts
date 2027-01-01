@@ -9,3 +9,6 @@ export const TREE_COUNT = 1450;
 export const CAMERA_FOV = 62;
 
 export const COLLISION_THRESHOLD = 16;
+
+/** Scores from different seasons are never ranked together. */
+export const SEASON = 1;
