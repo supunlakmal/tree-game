@@ -1208,7 +1208,7 @@ button:disabled .preview {
 }
 @media (any-pointer: coarse) {
   .tip {
-    bottom: 27%;
+    bottom: 19%;
     max-width: 88vw;
   }
 }
@@ -1244,6 +1244,9 @@ button:disabled .preview {
   height: 48px;
   margin: 7px 0 12px;
   padding: 0 14px;
+}
+dialog h2 + .rules {
+  margin: 10px 0 14px;
 }
 .account-actions {
   margin-bottom: 12px;
