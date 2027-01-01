@@ -83,12 +83,14 @@ test("difficulty stays within its caps", () => {
   for (let n = 1; n <= 50; n++) {
     const l = levelAt(n);
     assert.ok(l.goal.target >= 1 && l.goal.target <= 40);
-    assert.ok(l.secondsPerPalm >= 0.35 && l.secondsPerPalm <= seconds);
+    assert.ok(l.secondsPerPalm >= 0.15 && l.secondsPerPalm <= seconds);
     assert.ok(l.patrols <= 3);
     assert.equal(l.goal.kind === "boss", n % 5 === 0);
     if (l.goal.kind === "boss") assert.ok(l.goal.target >= 3 && l.goal.target <= 6);
     assert.ok(l.patrolSpeed + PATROL_SPEED_STEP * 2 < 180);
     if (l.goal.kind === "wreck") assert.ok(l.patrols > 0);
+    assert.ok(l.bonusSeconds >= 2 && l.bonusSeconds <= 10);
+    if (n <= 7) assert.equal(l.bonusSeconds, 10);
     seconds = l.secondsPerPalm;
   }
 });

@@ -1,7 +1,7 @@
 import { GAME_DURATION_SECONDS } from "./config";
 import {
   BOSS,
-  LEVEL_BONUS_SECONDS, levelAt, plural, remaining, type Level } from "./levels";
+  levelAt, plural, remaining, type Level } from "./levels";
 import type { MissionState } from "./missions";
 
 export const worlds = [
@@ -224,7 +224,7 @@ export class Round {
     }
     this.score += 1000 * this.level;
     this.coins += 5 + this.level;
-    this.time += LEVEL_BONUS_SECONDS;
+    this.time += this.rules.bonusSeconds;
     this.level++;
     this.rules = levelAt(this.level);
     this.counted = this.levelHits = 0;

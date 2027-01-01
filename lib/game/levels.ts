@@ -2,16 +2,19 @@ export type GoalKind = "palms" | "chain" | "drift" | "wreck" | "gold" | "boss";
 export interface Level {
   goal: { kind: GoalKind; target: number; label: string };
   secondsPerPalm: number;
+  /** Time awarded for clearing the level. */
+  bonusSeconds: number;
   patrols: number;
   /** Ground speed of the first patrol; each later one adds PATROL_SPEED_STEP. */
   patrolSpeed: number;
 }
 
-export const LEVEL_BONUS_SECONDS = 10;
 export const PATROL_SPEED_STEP = 9;
 export const BOSS = {
   every: 5,
+  /** Speed while charging, and while keeping ahead of the player. */
   speed: 120,
+  leadSpeed: 270,
   /** Seconds it cannot be hit again. */
   safe: 2.5,
   hitSeconds: 4,
@@ -67,7 +70,11 @@ export function levelAt(n: number): Level {
     const [next, first, step, cap] = cycle[i % cycle.length];
     kind = next;
     target = Math.min(cap, first + step * Math.floor(i / cycle.length));
-    secondsPerPalm = Math.max(0.35, 0.6 - 0.05 * (n - opening.length));
+    // Time rewards keep shrinking, so even an expert's run comes to an end.
+    secondsPerPalm = Math.max(
+      0.15,
+      n <= 12 ? 0.6 - 0.05 * (n - opening.length) : 0.35 - 0.02 * (n - 12),
+    );
     patrols = 3;
     if (n % BOSS.every === 0) {
       kind = "boss";
@@ -77,7 +84,8 @@ export function levelAt(n: number): Level {
   }
   return {
     goal: { kind, target, label: label(kind, target) },
-    secondsPerPalm,
+    secondsPerPalm: Math.round(secondsPerPalm * 100) / 100,
+    bonusSeconds: Math.max(2, 10 - Math.floor(Math.max(0, n - 6) / 2)),
     patrols,
     patrolSpeed: Math.min(150, 83 + 4 * (n - 1)),
   };

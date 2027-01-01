@@ -95,8 +95,8 @@ export function RaceResults({
         <>
           <div className="rules">
             <p>
-              Clear the goal for +10s and the next level. Palms give less time
-              as levels rise.
+              Clear the goal for bonus time and the next level. Time rewards
+              shrink as levels rise.
             </p>
             <p>Palms +100 · Gold +1,000 · Drift ×2</p>
             <p>Hit another palm within 4s to chain. Reach 10 for ×5.</p>

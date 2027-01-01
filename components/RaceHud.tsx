@@ -1,6 +1,6 @@
 import type { Hud } from "@/lib/game/arcade";
 import { GAME_DURATION_SECONDS } from "@/lib/game/config";
-import { LEVEL_BONUS_SECONDS, levelAt } from "@/lib/game/levels";
+import { levelAt } from "@/lib/game/levels";
 
 interface RaceHudProps {
   hud: Hud | null;
@@ -108,7 +108,7 @@ export function RaceHud({
           key={"level" + level} role="status"
         >
           <b>{boss ? "Boss" : "Level " + level}</b>
-          +{LEVEL_BONUS_SECONDS}s · {goal.label}
+          +{levelAt(level - 1).bonusSeconds}s · {goal.label}
         </div>
       )}
       {hud && (

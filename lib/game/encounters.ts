@@ -99,6 +99,9 @@ export class Encounters extends THREE.Group {
   }));
   private boss = patrol(0xb3120a);
   private bossPlaced = false;
+  private fighting = false;
+  private charging = false;
+  private target = new THREE.Vector3();
   private jumpStart = -10;
   private jumpHeading = 0;
   private sequence = 0;
@@ -219,17 +222,22 @@ export class Encounters extends THREE.Group {
     step: number,
     time: number,
     height: number,
+    target = this.driver,
   ) {
     this.normal.copy(mesh.position).normalize();
     this.direction
-      .subVectors(this.driver, mesh.position)
-      .projectOnPlane(this.normal)
-      .normalize();
+      .subVectors(target, mesh.position)
+      .projectOnPlane(this.normal);
+    // Never step past the target, which would make the car flip around.
+    const distance = this.direction.length();
+    this.direction.normalize();
     this.patrolSide.crossVectors(this.normal, this.direction);
     mesh.quaternion.setFromRotationMatrix(
       this.basis.makeBasis(this.direction, this.patrolSide, this.normal),
     );
-    mesh.position.addScaledVector(this.direction, step).setLength(height);
+    mesh.position
+      .addScaledVector(this.direction, Math.min(step, distance))
+      .setLength(height);
     const gap = mesh.position.distanceTo(this.driver);
     this.nearest = Math.min(this.nearest, gap);
     const flash = Math.floor(time * 6) % 2 === 0;
@@ -243,17 +251,36 @@ export class Encounters extends THREE.Group {
       this.boss.visible = this.bossPlaced = false;
       return false;
     }
+    const wait = round.bossSafe - round.elapsed;
+    const armed = round.protected;
+    const charge = armed && wait <= 0;
     if (
       !this.bossPlaced ||
-      this.boss.position.distanceToSquared(this.driver) > 330 ** 2
+      this.boss.position.distanceToSquared(this.driver) > 420 ** 2 ||
+      (charge && !this.charging)
     ) {
-      this.place(this.boss, 260, 0);
+      this.place(this.boss, 240, 50 * Math.sin(++this.sequence * 2.4));
       this.bossPlaced = true;
     }
-    const wait = round.bossSafe - round.elapsed;
-    // Thrown back for a moment after a hit, then the chase resumes.
-    const speed = wait > BOSS.safe - 0.9 ? -BOSS.speed * 1.6 : BOSS.speed;
-    const gap = this.chase(this.boss, dt * speed, round.elapsed, R + 6);
+    this.charging = charge;
+    // It leads the way in plain sight, and turns to charge once the player
+    // has a power-up. After a hit it is thrown clear first.
+    let speed: number = BOSS.speed;
+    this.target.copy(this.driver);
+    if (wait > BOSS.safe - 0.9) speed *= -1.6;
+    else if (!charge) {
+      speed = BOSS.leadSpeed;
+      this.target
+        .addScaledVector(this.ahead, 190)
+        .addScaledVector(this.side, 60 * Math.sin(round.elapsed * 0.8));
+    }
+    const gap = this.chase(
+      this.boss,
+      dt * speed,
+      round.elapsed,
+      R + 6,
+      this.target,
+    );
     this.boss.visible = wait <= 0 || Math.floor(round.elapsed * 10) % 2 === 0;
     const reach = round.blast > round.elapsed ? 105 : 25;
     if (!dt || wait > 0 || gap > reach || car.jumpHeight > 12) return false;
@@ -279,22 +306,33 @@ export class Encounters extends THREE.Group {
     this.side.crossVectors(this.driver, this.ahead).normalize();
     this.scatter(round.elapsed);
     if (dt > 0) this.trail(round, car);
+    const boss = round.rules.goal.kind === "boss";
+    if (boss !== this.fighting) {
+      // Bring power-ups close when a fight starts, and spread them out after.
+      this.fighting = boss;
+      for (const token of this.tokens) {
+        token.mesh.visible = token.placed = false;
+        token.ready = Math.max(token.ready, 0.01);
+      }
+    }
     for (const [i, token] of this.tokens.entries()) {
       const { mesh, kind } = token;
       if (round.elapsed < token.ready) continue;
+      // Only power-ups that can hurt the boss appear during a fight.
+      if (boss && (kind === "Magnet" || kind === "Ramp")) continue;
       if (
         !token.placed ||
-        mesh.position.distanceToSquared(this.driver) > 420 ** 2
+        mesh.position.distanceToSquared(this.driver) > (boss ? 230 : 420) ** 2
       ) {
         const first = !token.placed && !token.ready;
         this.place(
           mesh,
           first
             ? [167, 315, 198, 315, 370][i]
-            : 290 + 40 * Math.sin(this.sequence),
+            : (boss ? 170 : 290) + 40 * Math.sin(this.sequence),
           first
             ? [0, 58, -70, -70, 0][i]
-            : 105 * Math.sin(++this.sequence * 2.4),
+            : (boss ? 38 : 105) * Math.sin(++this.sequence * 2.4),
         );
         token.placed = true;
       }
