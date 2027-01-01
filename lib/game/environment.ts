@@ -84,9 +84,11 @@ function palmGeometry() {
     b: THREE.Vector3,
     c: THREE.Vector3,
     color: number,
+    /** Colour of the last corner, for leaves that fade towards the tip. */
+    end = color,
   ) {
-    tint.set(color);
     for (const p of [a, b, c]) {
+      tint.set(p === c ? end : color);
       vertices.push(p.x, p.y, p.z);
       colors.push(tint.r, tint.g, tint.b);
     }
@@ -94,7 +96,8 @@ function palmGeometry() {
   const lean = (t: number) => 9 * t * t;
   function trunk(i: number, j: number) {
     const t = i / 12;
-    const r = 1.75 - t * 0.95 + (i % 2) * 0.08 + (i ? 0 : 0.7);
+    // Old leaf scars leave a ridge at every second ring; the foot is swollen.
+    const r = 1.7 - t * 0.9 + (i % 2) * 0.2 + (i ? 0 : 0.85);
     const angle = (j * Math.PI) / 4;
     return new THREE.Vector3(
       r * Math.cos(angle) + lean(t),
@@ -106,7 +109,8 @@ function palmGeometry() {
     for (let j = 0; j < 8; j++) {
       const a = trunk(i, j);
       const c = trunk(i + 1, j + 1);
-      const bark = i % 2 ? 0x7a5a48 : 0x634939;
+      const shades = i % 2 ? [0x8a6a53, 0x755643] : [0x543c2f, 0x4a342a];
+      const bark = i < 1 ? 0x3d2c24 : shades[j % 2];
       triangle(a, trunk(i, j + 1), c, bark);
       triangle(a, c, trunk(i + 1, j), bark);
     }
@@ -120,7 +124,9 @@ function palmGeometry() {
   for (let i = 0; i < 17; i++) {
     const angle = i * 2.4;
     const reach = 23 - (i % 4) * 1.8;
-    const rise = 4 + i * 1.05;
+    // The oldest fronds hang lowest and have dried out.
+    const dry = i < 4;
+    const rise = dry ? i * 0.9 - 2 : 4 + i * 1.05;
     const facing = Math.cos(angle);
     // Upwind fronds are blown back over the crown; downwind ones stretch out.
     const point = (t: number, target: THREE.Vector3) =>
@@ -129,7 +135,10 @@ function palmGeometry() {
         crown.y + Math.sin(angle) * reach * t * (1 - 0.3 * t),
         crown.z + rise * t - (13 + rise * 0.35) * t * t,
       );
-    const color = [0x3c6148, 0x4d6e49, 0x64794a, 0x34583f][i % 4];
+    const color = dry
+      ? [0x7d6238, 0x8a6b3c, 0x6b5530, 0x75683a][i]
+      : [0x35603f, 0x467044, 0x5d7d45, 0x2f5639][i % 4];
+    const tipColor = dry ? 0xa5854f : [0x5f8a4c, 0x7b9450, 0x93a056, 0x527d48][i % 4];
     for (let j = 0; j < steps; j++) {
       const t = j / steps;
       point(t, spine);
@@ -147,7 +156,7 @@ function palmGeometry() {
         tip.x += length * 0.26;
         tip.z -= length * 0.44;
         const root = spine.clone().addScaledVector(tangent, gap * 1.15);
-        triangle(spine.clone(), root, tip, color);
+        triangle(spine.clone(), root, tip, color, tipColor);
       }
       const rib = new THREE.Vector3(0, 0, 0.3 * (1 - t));
       triangle(
@@ -157,6 +166,21 @@ function palmGeometry() {
         0x59623e,
       );
     }
+  }
+  // Coconuts tucked under the crown.
+  for (let i = 0; i < 4; i++) {
+    const nut = new THREE.OctahedronGeometry(1.15, 0);
+    nut.translate(
+      crown.x + Math.cos(i * 1.7) * 1.7,
+      Math.sin(i * 1.7) * 1.7,
+      crown.z - 1.4 - (i % 2) * 0.7,
+    );
+    const { position } = nut.attributes;
+    const corner = (k: number) =>
+      new THREE.Vector3().fromBufferAttribute(position, k);
+    for (let k = 0; k < position.count; k += 3)
+      triangle(corner(k), corner(k + 1), corner(k + 2), 0x5b3a22, 0x7a4f2c);
+    nut.dispose();
   }
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute(
@@ -249,6 +273,13 @@ export class PalmField extends THREE.InstancedMesh {
       tree.rotateZ((random() - 0.5) * 1.1);
       tree.scale.setScalar(0.62 + random() * 0.63);
       tree.updateMatrix();
+      // Taken from the position, so the seeded order above stays the same.
+      const shade = Math.abs(Math.sin(tree.position.x * 0.37 + i));
+      tree.userData.tint = new THREE.Color(
+        0.82 + shade * 0.38,
+        0.86 + shade * 0.22,
+        0.82 + (1 - shade) * 0.24,
+      ).multiply(this.normalColor);
       this.trees.push(tree);
     }
   }
@@ -293,7 +324,7 @@ export class PalmField extends THREE.InstancedMesh {
       );
       this.setColorAt(
         this.count,
-        tree.userData.gold ? this.goldColor : this.normalColor,
+        tree.userData.gold ? this.goldColor : tree.userData.tint,
       );
       this.setMatrixAt(
         this.count++,
@@ -336,7 +367,7 @@ export class PalmField extends THREE.InstancedMesh {
         .scale(this.fallScale.setScalar(shrink));
       this.setColorAt(
         this.count,
-        tree.userData.gold ? this.goldColor : this.normalColor,
+        tree.userData.gold ? this.goldColor : tree.userData.tint,
       );
       this.setMatrixAt(
         this.count++,
