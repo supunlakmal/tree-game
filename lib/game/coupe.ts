@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { paintTexture } from "./texture";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 
@@ -60,9 +61,7 @@ function skin(stations: { x: number; half: Row }[], caps = false) {
 
 // Two rings of small LEDs around a dark centre.
 function lampTexture() {
-  const canvas = document.createElement("canvas");
-  canvas.width = canvas.height = 128;
-  const c = canvas.getContext("2d")!;
+  const map = paintTexture(128, 128, (c) => {
   c.fillStyle = "#1c0202";
   c.fillRect(0, 0, 128, 128);
   c.lineWidth = 11;
@@ -83,8 +82,8 @@ function lampTexture() {
       c.arc(64 + r * Math.cos(a), 64 + r * Math.sin(a), size, 0, Math.PI * 2);
       c.fill();
     }
-  const map = new THREE.CanvasTexture(canvas);
-  map.colorSpace = THREE.SRGBColorSpace;
+  });
+  if (map) map.colorSpace = THREE.SRGBColorSpace;
   return map;
 }
 

@@ -1,5 +1,7 @@
 import * as THREE from "three";
 
+import { settled } from "./settled";
+import { paintTexture } from "./texture";
 import { createCoupe, createWheel } from "./coupe";
 import { CAR_SURFACE_OFFSET, PLANET_RADIUS } from "./config";
 import { DustParticleSystem } from "./dustParticleSystem";
@@ -39,8 +41,9 @@ export class Car extends THREE.Object3D {
   private brake = new THREE.PointLight(0xff1a0a, 30, 36, 1.4);
   private lamps!: THREE.MeshBasicMaterial;
   private streak!: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>;
-  private reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)")
-    .matches;
+  private reducedMotion =
+    typeof window !== "undefined" &&
+    window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   readonly lights: THREE.SpotLight[] = [];
 
   private readonly wheels: THREE.Group[] = [];
@@ -90,6 +93,14 @@ export class Car extends THREE.Object3D {
     this.createLights();
 
     this.position.set(0, 0, PLANET_RADIUS + CAR_SURFACE_OFFSET);
+  }
+
+  settle() {
+    this.speed = settled(this.speed);
+    this.angle = settled(this.angle);
+    this.steering = settled(this.steering);
+    this.travel = settled(this.travel);
+    this.jumpHeight = settled(this.jumpHeight);
   }
 
   update(delta: number) {
@@ -200,17 +211,16 @@ export class Car extends THREE.Object3D {
     this.chassis.add(group);
     this.lamps = lamps;
 
-    const halo = document.createElement("canvas");
-    halo.width = halo.height = 64;
-    const context = halo.getContext("2d")!;
+    const halo = paintTexture(64, 64, (context) => {
     const light = context.createRadialGradient(32, 32, 0, 32, 32, 32);
     light.addColorStop(0, "#ff2a1260");
     light.addColorStop(0.3, "#ff100022");
     light.addColorStop(1, "#ff000000");
     context.fillStyle = light;
     context.fillRect(0, 0, 64, 64);
+    });
     const glow = new THREE.MeshBasicMaterial({
-      map: new THREE.CanvasTexture(halo),
+      map: halo,
       blending: THREE.AdditiveBlending,
       transparent: true,
       depthWrite: false,
@@ -223,10 +233,7 @@ export class Car extends THREE.Object3D {
     }
 
     // Broken red reflections from the tail lights on the wet ground.
-    const wet = document.createElement("canvas");
-    wet.width = 128;
-    wet.height = 256;
-    const paint = wet.getContext("2d")!;
+    const reflection = paintTexture(128, 256, (paint) => {
     for (let i = 0; i < 260; i++) {
       const t = Math.random() ** 1.4;
       const lane = i % 2 ? 40 : 88;
@@ -246,8 +253,8 @@ export class Car extends THREE.Object3D {
       );
       paint.fill();
     }
-    const reflection = new THREE.CanvasTexture(wet);
-    reflection.colorSpace = THREE.SRGBColorSpace;
+    });
+    if (reflection) reflection.colorSpace = THREE.SRGBColorSpace;
     this.streak = new THREE.Mesh(
       new THREE.PlaneGeometry(15, 34),
       new THREE.MeshBasicMaterial({
@@ -264,18 +271,17 @@ export class Car extends THREE.Object3D {
     this.brake.position.set(-19, 0, -2.6);
     this.add(this.brake);
     // Soft contact shadow follows the car without a shadow map pass.
-    const canvas = document.createElement("canvas");
-    canvas.width = canvas.height = 64;
-    const ctx = canvas.getContext("2d")!;
+    const contact = paintTexture(64, 64, (ctx) => {
     const fade = ctx.createRadialGradient(32, 32, 12, 32, 32, 32);
     fade.addColorStop(0, "#000");
     fade.addColorStop(1, "#0000");
     ctx.fillStyle = fade;
     ctx.fillRect(0, 0, 64, 64);
+    });
     const shadow = new THREE.Mesh(
       new THREE.PlaneGeometry(36, 21),
       new THREE.MeshBasicMaterial({
-        map: new THREE.CanvasTexture(canvas),
+        map: contact,
         transparent: true,
         depthWrite: false,
       }),

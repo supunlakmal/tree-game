@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import type { Round } from "./arcade";
+import { paintTexture } from "./texture";
 import type { Car } from "./car";
 import { PLANET_RADIUS } from "./config";
 import {
@@ -14,9 +15,7 @@ import {
 const up = new THREE.Vector3(0, 0, 1);
 
 function spotTexture(lava: boolean) {
-  const canvas = document.createElement("canvas");
-  canvas.width = canvas.height = 128;
-  const c = canvas.getContext("2d")!;
+  const map = paintTexture(128, 128, (c) => {
   if (lava) {
     // Dark crust with a bright rim, so the edge reads from far away.
     const glow = c.createRadialGradient(64, 64, 4, 64, 64, 62);
@@ -41,8 +40,8 @@ function spotTexture(lava: boolean) {
       c.stroke();
     }
   }
-  const map = new THREE.CanvasTexture(canvas);
-  map.colorSpace = THREE.SRGBColorSpace;
+  });
+  if (map) map.colorSpace = THREE.SRGBColorSpace;
   return map;
 }
 

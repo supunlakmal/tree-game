@@ -2,6 +2,8 @@ import * as THREE from "three";
 import { Round, powers, Power } from "./arcade";
 import { PLANET_RADIUS as R } from "./config";
 import { BOSS, PATROL_SPEED_STEP } from "./levels";
+import { settled } from "./settled";
+import { paintTexture } from "./texture";
 import type { Car } from "./car";
 import { createCoupe, createWheel } from "./coupe";
 
@@ -9,10 +11,8 @@ const up = new THREE.Vector3(0, 0, 1);
 const colors = [0x28ecff, 0xf86aff, 0x50ffaa, 0xff5535, 0xffbc27];
 
 function pickup(index: number) {
-  const canvas = document.createElement("canvas");
-  canvas.width = canvas.height = 128;
-  const c = canvas.getContext("2d")!;
   const color = "#" + colors[index].toString(16);
+  const map = paintTexture(128, 128, (c) => {
   c.fillStyle = "#070d21";
   c.strokeStyle = color;
   c.lineWidth = 9;
@@ -26,8 +26,8 @@ function pickup(index: number) {
   c.fillText(["»", "∩", "⬟", "✹", "↑"][index], 64, 71);
   c.font = "bold 21px Arial";
   c.fillText(powers[index].toUpperCase(), 64, 97);
-  const map = new THREE.CanvasTexture(canvas);
-  map.colorSpace = THREE.SRGBColorSpace;
+  });
+  if (map) map.colorSpace = THREE.SRGBColorSpace;
   return new THREE.Mesh(
     new THREE.PlaneGeometry(17, 17),
     new THREE.MeshBasicMaterial({ map, transparent: true, depthWrite: false }),
@@ -137,6 +137,16 @@ export class Encounters extends THREE.Group {
     this.ghost.visible = false;
     this.chips.count = 0;
     this.chips.frustumCulled = false;
+  }
+
+  settle() {
+    this.jumpHeading = settled(this.jumpHeading);
+    for (const { mesh } of [...this.tokens, ...this.patrols, { mesh: this.boss }])
+      mesh.position.set(
+        settled(mesh.position.x, 2 ** 13),
+        settled(mesh.position.y, 2 ** 13),
+        settled(mesh.position.z, 2 ** 13),
+      );
   }
 
   burst(time: number, kind: "palm" | "gold" | "crash" | "wreck") {

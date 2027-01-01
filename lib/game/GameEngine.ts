@@ -1,5 +1,5 @@
-import { Round, cars, paints, worlds, type Hud, type Profile } from "./arcade";
-import { Encounters } from "./encounters";
+import { worlds, type Hud, type Profile } from "./arcade";
+import { STEP, Simulation, controls } from "./simulation";
 
 import * as THREE from "three";
 import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
@@ -7,15 +7,12 @@ import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
 import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
 
-import { Car } from "./car";
 import { DriveAudio } from "./DriveAudio";
-import { CAMERA_FOV, PLANET_RADIUS, COLLISION_THRESHOLD } from "./config";
+import { CAMERA_FOV, PLANET_RADIUS } from "./config";
 import { DustParticleSystem } from "./dustParticleSystem";
-import { WorldFx } from "./worldFx";
-import { ICE, stormAt } from "./worldRules";
-import { PalmField, createPlanetSurface, createSkyDome } from "./environment";
+import { stormAt } from "./worldRules";
+import { createPlanetSurface, createSkyDome } from "./environment";
 
-const controls = [37, 38, 39, 40, 65, 68, 83, 87];
 export interface GameEngineOptions {
   container: HTMLDivElement;
   profile: Profile;
@@ -39,17 +36,11 @@ export class GameEngine {
   private bloom!: UnrealBloomPass;
   private environment?: THREE.WebGLRenderTarget;
   private readonly clock = new THREE.Clock();
-  private readonly planetGroup = new THREE.Group();
-  private readonly keyState: Record<number, boolean> = {};
-  private readonly palms: PalmField;
-  private readonly fx: WorldFx;
-  readonly encounters: Encounters;
-  readonly inputs: number[] = [];
-  private round = new Round();
+  private readonly dustSystem = new DustParticleSystem(220);
+  private readonly sim: Simulation;
   private accumulator = 0;
   private lastHud = "";
-  private slow = 0;
-  private reduce = window.matchMedia("(prefers-reduced-motion: reduce)")
+  readonly reduce = window.matchMedia("(prefers-reduced-motion: reduce)")
     .matches;
   private frameTime = 0;
   private frames = 0;
@@ -60,31 +51,49 @@ export class GameEngine {
   private shake = 0;
   private pulse = 0;
   private readonly steady = new THREE.Vector3();
-  private windTime = 0;
   private readonly worldUp = new THREE.Vector3(0, 0, 1);
 
   private resizeHandler?: () => void;
   private visualViewportHandler?: () => void;
-  private car!: Car;
-  private dustSystem!: DustParticleSystem;
   private skyAssets: ReturnType<typeof createSkyDome> | null = null;
   private animationId?: number;
   private disposed = false;
 
   constructor(private readonly options: GameEngineOptions) {
     this.audio = new DriveAudio(options.profile.world);
-    this.palms = new PalmField(options.profile.world);
-    this.fx = new WorldFx(options.profile.world, this.palms.positions);
-    this.encounters = new Encounters(
-      options.profile.world === 5,
-      options.ghost,
-    );
+    const { world, car, paint } = options.profile;
+    this.sim = new Simulation({
+      world,
+      car,
+      paint,
+      ghost: options.ghost,
+      replay: options.replay,
+      reduce: this.reduce,
+      camera: this.camera,
+      dust: this.dustSystem,
+    });
     this.driving = !!options.replay;
     this.initializeScene();
     this.initializeRenderer();
     this.initializeWorld();
     this.initializePlayer();
     this.initializeEventHandlers();
+  }
+
+  get inputs() {
+    return this.sim.inputs;
+  }
+  get encounters() {
+    return this.sim.encounters;
+  }
+  private get round() {
+    return this.sim.round;
+  }
+  private get car() {
+    return this.sim.car;
+  }
+  private get keyState() {
+    return this.sim.keyState;
   }
 
   start() {
@@ -119,10 +128,8 @@ export class GameEngine {
       container.removeChild(this.renderer.domElement);
     }
 
-    if (this.dustSystem) {
-      this.scene.remove(this.dustSystem.points);
-      this.dustSystem.dispose();
-    }
+    this.scene.remove(this.dustSystem.points);
+    this.dustSystem.dispose();
 
     this.scene.traverse((object) => {
       if (object instanceof THREE.DirectionalLight) object.shadow.dispose();
@@ -239,7 +246,7 @@ export class GameEngine {
   }
 
   private initializeWorld() {
-    this.scene.add(this.planetGroup);
+    this.scene.add(this.sim.planet);
 
     const world = worlds[this.options.profile.world];
     const sky = new THREE.HemisphereLight(0x9db9ff, world.rim, world.ambient);
@@ -265,12 +272,7 @@ export class GameEngine {
     moon.position.set(-160, 120, PLANET_RADIUS + 150);
     moon.target = rim.target;
     this.scene.add(sky, rim, moon);
-    this.planetGroup.add(
-      createPlanetSurface(world.ground),
-      this.palms,
-      this.encounters,
-      this.fx,
-    );
+    this.sim.planet.add(createPlanetSurface(world.ground));
     this.skyAssets = createSkyDome(this.options.profile.world);
     const pmrem = new THREE.PMREMGenerator(this.renderer);
     const surroundings = new THREE.Scene();
@@ -285,23 +287,10 @@ export class GameEngine {
     this.scene.environment = this.environment.texture;
     this.scene.environmentIntensity = 1.5;
     this.scene.add(this.skyAssets);
-    this.dustSystem = new DustParticleSystem(220);
     this.scene.add(this.dustSystem.points);
   }
 
   private initializePlayer() {
-    this.car = new Car({
-      model: this.options.profile.car,
-      paint: paints[this.options.profile.paint],
-      camera: this.camera,
-      planetGroup: this.planetGroup,
-      keyState: this.keyState,
-      worldUp: this.worldUp,
-      dustEmitter: this.dustSystem,
-    });
-
-    this.car.maxSpeed = cars[this.options.profile.car].speed;
-    this.car.ice = this.options.profile.world === ICE;
     this.scene.add(this.car);
 
     const initialForward = new THREE.Vector3(1, 0, 0);
@@ -374,11 +363,10 @@ export class GameEngine {
     }
 
     // Replay the same input masks at a fixed simulation rate on every display.
-    const step = 1 / 60;
     if (this.driving) {
       this.accumulator += Math.min(frame, 0.25);
-      while (this.accumulator >= step) {
-        this.accumulator -= step;
+      while (this.accumulator >= STEP) {
+        this.accumulator -= STEP;
         if (
           this.options.replay &&
           this.inputs.length >= this.options.replay.length
@@ -386,7 +374,7 @@ export class GameEngine {
           this.round.time = 0;
           break;
         }
-        this.simulate(step);
+        this.simulate();
         if (this.round.time <= 0) break;
       }
       this.playCues();
@@ -399,16 +387,9 @@ export class GameEngine {
         return;
       }
     } else {
-      this.windTime += frame;
-      this.palms.update(this.planetGroup, this.windTime, 0);
-      this.encounters.update(
-        this.planetGroup,
-        this.camera,
-        this.car,
-        this.round,
-        0,
-      );
+      this.sim.idle(frame);
     }
+    this.sim.palms.draw(this.sim.planet, this.sim.windTime);
     const speed = this.car.speed / this.car.maxSpeed;
     const throttle =
       speed < 0
@@ -456,48 +437,11 @@ export class GameEngine {
     }
   }
 
-  private simulate(step: number) {
-    const { replay } = this.options;
-    let mask = 0;
-    for (let i = 0; i < controls.length; i++) {
-      if (replay)
-        this.keyState[controls[i]] = !!(replay[this.inputs.length] & (1 << i));
-      if (this.keyState[controls[i]]) mask |= 1 << i;
-    }
-    this.inputs.push(mask);
-    const r = this.round;
-    r.tick(step);
-    if (!r.time) return;
-    const dt = r.elapsed < this.slow ? step * 0.42 : step;
-    this.car.boost = r.nitro > r.elapsed || r.surgeUntil > r.elapsed;
-    this.car.update(dt);
-    this.fx.update(this.planetGroup, this.car, r);
-    this.windTime += dt;
-    const collision = this.encounters.update(
-      this.planetGroup,
-      this.camera,
-      this.car,
-      r,
-      dt,
-    );
-    if (!r.time) return;
-    const radius =
-      r.blast > r.elapsed
-        ? 110
-        : r.magnet > r.elapsed
-          ? 34
-          : COLLISION_THRESHOLD;
-    const hits = this.palms.update(this.planetGroup, this.windTime, radius);
-    if (hits) {
-      r.smash(hits, this.palms.gold, this.car.drifting);
-      this.encounters.burst(r.elapsed, this.palms.gold ? "gold" : "palm");
-      if (hits >= 3) this.shake = Math.max(this.shake, 2);
-    }
-    if (hits || collision) {
+  private simulate() {
+    const { hits, collision } = this.sim.step();
+    if (hits >= 3) this.shake = Math.max(this.shake, 2);
+    if (hits || collision)
       this.audio.hit(Math.min(1, Math.abs(this.car.speed) / this.car.maxSpeed));
-      if (!this.reduce && (this.palms.gold || hits >= 3 || !hits))
-        this.slow = r.elapsed + 0.19;
-    }
   }
 
   private publish() {

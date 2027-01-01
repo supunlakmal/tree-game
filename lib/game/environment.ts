@@ -1,6 +1,5 @@
 import * as THREE from "three";
 import {
-  COLLISION_THRESHOLD,
   PLANET_RADIUS,
   PLANET_SEGMENTS,
   TREE_COUNT,
@@ -243,26 +242,37 @@ export class PalmField extends THREE.InstancedMesh {
     }
   }
 
-  update(planet: THREE.Group, time: number, radius = COLLISION_THRESHOLD) {
+  /** Knock down palms within reach. Runs every simulation step. */
+  collide(planet: THREE.Group, time: number, radius: number) {
     // Transform the driver once, keeping all tree positions in planet space.
     this.localDriver
       .copy(up)
       .multiplyScalar(PLANET_RADIUS)
       .applyQuaternion(this.inverse.copy(planet.quaternion).invert());
-    this.count = 0;
     this.gold = 0;
     let hits = 0;
     for (let i = this.trees.length - 1; i >= 0; i--) {
       const tree = this.trees[i];
-      const distance = tree.position.distanceToSquared(this.localDriver);
-      if (distance > 515 * 515) continue;
-      if (distance < radius ** 2) {
-        this.falling.push({ tree, start: time });
-        this.trees.splice(i, 1);
-        if (tree.userData.gold) this.gold++;
-        hits++;
+      if (tree.position.distanceToSquared(this.localDriver) >= radius ** 2)
         continue;
-      }
+      this.falling.push({ tree, start: time });
+      this.trees.splice(i, 1);
+      if (tree.userData.gold) this.gold++;
+      hits++;
+    }
+    return hits;
+  }
+
+  /** Place the visible palms. Runs once per drawn frame. */
+  draw(planet: THREE.Group, time: number) {
+    this.localDriver
+      .copy(up)
+      .multiplyScalar(PLANET_RADIUS)
+      .applyQuaternion(this.inverse.copy(planet.quaternion).invert());
+    this.count = 0;
+    for (const tree of this.trees) {
+      if (tree.position.distanceToSquared(this.localDriver) > 515 * 515)
+        continue;
       const phase = time * 1.5 + tree.position.x * 0.02;
       this.sway.makeRotationY(
         0.05 + 0.045 * Math.sin(phase) + 0.018 * Math.sin(phase * 3.7),
@@ -297,6 +307,5 @@ export class PalmField extends THREE.InstancedMesh {
     }
     this.instanceMatrix.needsUpdate = true;
     if (this.instanceColor) this.instanceColor.needsUpdate = true;
-    return hits;
   }
 }
