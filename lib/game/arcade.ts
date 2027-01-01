@@ -2,6 +2,7 @@ import { GAME_DURATION_SECONDS } from "./config";
 import {
   BOSS,
   levelAt, plural, remaining, type Level } from "./levels";
+import { BURN_SECONDS, SURGE_SECONDS } from "./worldRules";
 import type { MissionState } from "./missions";
 
 export const worlds = [
@@ -155,7 +156,8 @@ export function saveProfile(name: string, data: Profile) {
 export type Cue =
   | { kind: "chain"; value: number }
   | { kind: "pickup"; power: Power }
-  | { kind: "gold" | "wreck" | "bust" | "jump" | "level" | "tick" | "boss" };
+  | { kind: "gold" | "wreck" | "bust" | "jump" | "level" | "tick" | "boss" }
+  | { kind: "surge" | "burn" | "storm" };
 export type Tone =
   "palm" | "gold" | "drift" | "pickup" | "patrol" | "bust" | "jump";
 
@@ -167,6 +169,8 @@ export class Round {
   private counted = 0;
   private levelHits = 0;
   private levelStart = 0;
+  /** End of the short burst from a boost pad. */
+  surgeUntil = 0;
   /** The boss cannot be hit, or hit the player, before this time. */
   bossSafe = 0;
   get protected() {
@@ -310,10 +314,31 @@ export class Round {
     this.cues.push({ kind: "bust" });
     return false;
   }
-  land() {
+  surge() {
+    this.surgeUntil = this.elapsed + SURGE_SECONDS;
+    this.notify("Boost!", "pickup");
+    this.cues.push({ kind: "surge" });
+  }
+  /** Lava contact. A shield blocks it. */
+  burn() {
+    if (this.shield > this.elapsed) return false;
+    this.time = Math.max(0, this.time - BURN_SECONDS);
+    this.notify("Lava −" + BURN_SECONDS + "s", "bust");
+    this.cues.push({ kind: "burn" });
+    return true;
+  }
+  warnStorm() {
+    this.notify("Sandstorm coming", "drift");
+    this.cues.push({ kind: "storm" });
+  }
+  land(points = 0) {
     this.jumps++;
     this.time += 5;
-    this.notify("Perfect jump +5s", "jump");
+    this.score += points;
+    this.notify(
+      "Perfect jump +5s" + (points ? " +" + points : ""),
+      "jump",
+    );
     this.cues.push({ kind: "jump" });
   }
   hud() {

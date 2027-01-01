@@ -12,6 +12,7 @@ import {
   type Profile,
 } from "@/lib/game/arcade";
 import { missionState, today, type MissionState } from "@/lib/game/missions";
+import { worldHints } from "@/lib/game/worldRules";
 import { Missions } from "./Missions";
 const hex = (color: number) => "#" + color.toString(16).padStart(6, "0");
 
@@ -119,6 +120,7 @@ export default function Garage({ name }: { name: string }) {
                       <Coupe model={i} paint={paints[driver.paint]} />
                     )}
                     {item.name}{" "}
+                    {key === "world" && <em>{worldHints[i]}</em>}
                     <span>
                       {key === "car" &&
                         Math.round(cars[i].speed * 60) + " km/h · "}

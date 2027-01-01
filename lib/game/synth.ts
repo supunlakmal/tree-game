@@ -115,6 +115,20 @@ export class Synth {
         this.noise(0.35, 0.45, 900);
         this.tone(360, 0.3, 0.14, { to: 180, type: "sawtooth", cutoff: 1500 });
         break;
+      case "surge":
+        this.tone(220, 0.35, 0.2, { to: 990, type: "sawtooth", cutoff: 2000 });
+        break;
+      case "burn":
+        this.noise(0.6, 0.4, 2600);
+        this.tone(160, 0.4, 0.3, { to: 55, type: "sawtooth", cutoff: 700 });
+        break;
+      case "storm": {
+        // Overlapping gusts that swell with the storm.
+        const now = this.ctx.currentTime;
+        for (let i = 0; i < 9; i++)
+          this.noise(2.2, 0.1, 380 + 130 * (i % 3), now + i * 1.1);
+        break;
+      }
       case "bust":
         this.tone(240, 0.5, 0.2, { to: 70, type: "sawtooth", cutoff: 900 });
         this.noise(0.3, 0.4, 500);

@@ -22,11 +22,19 @@ export class Car extends THREE.Object3D {
   jumpHeight = 0;
   private jets = new THREE.Group();
   get drifting() {
-    return Math.abs(this.steering) > 0.006 && Math.abs(this.speed) > 1.7;
+    const sliding = this.ice && Math.abs(this.angle - this.travel) > 0.2;
+    return (
+      (sliding || Math.abs(this.steering) > 0.006) && Math.abs(this.speed) > 1.7
+    );
   }
   speed = 0;
   angle = 0;
   steering = 0;
+  /** On ice the car keeps its old direction for a while after turning. */
+  ice = false;
+  /** Sideways push from a storm, in radians. */
+  wind = 0;
+  private travel = 0;
   private chassis = new THREE.Group();
   private brake = new THREE.PointLight(0xff1a0a, 30, 36, 1.4);
   private lamps!: THREE.MeshBasicMaterial;
@@ -129,8 +137,12 @@ export class Car extends THREE.Object3D {
       : -this.steering * this.speed * 1.6;
     this.angle += this.steering * this.speed * deltaFactor;
 
+    if (this.ice)
+      this.travel += (this.angle - this.travel) * (1 - Math.exp(-2.6 * delta));
+    else this.travel = this.angle;
+    const course = this.travel + this.wind;
     this.forward
-      .set(Math.cos(this.angle), -Math.sin(this.angle), 0)
+      .set(Math.cos(course), -Math.sin(course), 0)
       .normalize();
 
     this.wheels.forEach((wheel) => {

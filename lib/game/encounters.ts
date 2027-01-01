@@ -355,7 +355,10 @@ export class Encounters extends THREE.Group {
     else if (car.jumpHeight > 0) {
       car.jumpHeight = 0;
       if (Math.abs(this.jumpHeading - car.angle) < 0.28 && car.speed > 2)
-        round.land();
+        // On the moon the distance flown scores, in palm lengths of 20 units.
+        round.land(
+          this.moon ? 100 * Math.round((car.speed * 60 * 1.65) / 20) : 0,
+        );
     }
     round.cops = 0;
     this.nearest = Infinity;

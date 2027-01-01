@@ -1139,3 +1139,11 @@ button:disabled .preview {
   height: 8px;
   background: #ff442c;
 }
+
+.choices em {
+  margin-top: 2px;
+  font-size: 11px;
+  font-weight: normal;
+  font-style: normal;
+  color: #c8ccd4;
+}

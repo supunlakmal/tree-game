@@ -11,6 +11,8 @@ import { Car } from "./car";
 import { DriveAudio } from "./DriveAudio";
 import { CAMERA_FOV, PLANET_RADIUS, COLLISION_THRESHOLD } from "./config";
 import { DustParticleSystem } from "./dustParticleSystem";
+import { WorldFx } from "./worldFx";
+import { ICE, stormAt } from "./worldRules";
 import { PalmField, createPlanetSurface, createSkyDome } from "./environment";
 
 const controls = [37, 38, 39, 40, 65, 68, 83, 87];
@@ -40,6 +42,7 @@ export class GameEngine {
   private readonly planetGroup = new THREE.Group();
   private readonly keyState: Record<number, boolean> = {};
   private readonly palms: PalmField;
+  private readonly fx: WorldFx;
   readonly encounters: Encounters;
   readonly inputs: number[] = [];
   private round = new Round();
@@ -71,6 +74,7 @@ export class GameEngine {
   constructor(private readonly options: GameEngineOptions) {
     this.audio = new DriveAudio(options.profile.world);
     this.palms = new PalmField(options.profile.world);
+    this.fx = new WorldFx(options.profile.world, this.palms.positions);
     this.encounters = new Encounters(
       options.profile.world === 5,
       options.ghost,
@@ -265,6 +269,7 @@ export class GameEngine {
       createPlanetSurface(world.ground),
       this.palms,
       this.encounters,
+      this.fx,
     );
     this.skyAssets = createSkyDome(this.options.profile.world);
     const pmrem = new THREE.PMREMGenerator(this.renderer);
@@ -296,6 +301,7 @@ export class GameEngine {
     });
 
     this.car.maxSpeed = cars[this.options.profile.car].speed;
+    this.car.ice = this.options.profile.world === ICE;
     this.scene.add(this.car);
 
     const initialForward = new THREE.Vector3(1, 0, 0);
@@ -413,6 +419,10 @@ export class GameEngine {
       patrol: this.encounters.nearest,
       boss: this.round.rules.goal.kind === "boss",
     });
+    const storm = stormAt(this.options.profile.world, this.round.elapsed);
+    const fog = this.scene.fog as THREE.Fog;
+    fog.near = 75 - 65 * storm;
+    fog.far = 460 - 250 * storm;
     this.animateCamera(frame);
     this.skyAssets?.position.copy(this.camera.position);
     this.composer.render(frame);
@@ -439,7 +449,7 @@ export class GameEngine {
   private playCues() {
     for (const cue of this.round.cues.splice(0)) {
       this.audio.cue(cue);
-      if (cue.kind === "bust") this.shake = 4;
+      if (cue.kind === "bust" || cue.kind === "burn") this.shake = 4;
       if (cue.kind === "wreck" || cue.kind === "boss") this.shake = 3;
       if (cue.kind === "gold") this.shake = Math.max(this.shake, 1.4);
       if (cue.kind === "level") this.pulse = 1;
@@ -459,8 +469,9 @@ export class GameEngine {
     r.tick(step);
     if (!r.time) return;
     const dt = r.elapsed < this.slow ? step * 0.42 : step;
-    this.car.boost = r.nitro > r.elapsed;
+    this.car.boost = r.nitro > r.elapsed || r.surgeUntil > r.elapsed;
     this.car.update(dt);
+    this.fx.update(this.planetGroup, this.car, r);
     this.windTime += dt;
     const collision = this.encounters.update(
       this.planetGroup,

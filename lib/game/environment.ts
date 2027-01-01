@@ -192,6 +192,9 @@ export class PalmField extends THREE.InstancedMesh {
   private transform = new THREE.Matrix4();
 
   gold = 0;
+  get positions() {
+    return this.trees.map((tree) => tree.position);
+  }
   private normalColor = new THREE.Color(0xffffff);
   private goldColor = new THREE.Color(9, 4.2, 0.35);
   constructor(world: number) {
