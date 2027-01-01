@@ -1,123 +1,105 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { getTopScores, getTopScoresWeekly, getTopScoresMonthly, getTopScoresDaily, ScoreWithUsername } from "@/lib/scores";
+import { worlds } from "@/lib/game/arcade";
 import { getCountryFlag } from "@/lib/geo";
+import { topScores, type BoardRow } from "@/lib/scores";
 
-type LeaderboardTab = "allTime" | "monthly" | "weekly" | "daily";
+const periods = [
+  { label: "Today", days: 1 },
+  { label: "Week", days: 7 },
+  { label: "Month", days: 30 },
+  { label: "Season", days: undefined },
+];
+const medals = ["🥇", "🥈", "🥉"];
 
 export default function Leaderboard() {
-  const [scores, setScores] = useState<ScoreWithUsername[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [activeTab, setActiveTab] = useState<LeaderboardTab>("daily");
+  const [period, setPeriod] = useState(0);
+  const [world, setWorld] = useState(-1);
+  const [attempt, setAttempt] = useState(0);
+  const query = [period, world, attempt].join();
+  const [result, setResult] = useState<{
+    query: string;
+    rows: BoardRow[] | null;
+  }>();
 
   useEffect(() => {
     let current = true;
-    async function fetchScores() {
-      setLoading(true);
-      let topScores: ScoreWithUsername[] = [];
+    topScores({
+      days: periods[period].days,
+      world: world < 0 ? undefined : world,
+    })
+      .catch(() => null)
+      .then((rows) => {
+        if (current) setResult({ query, rows });
+      });
+    return () => {
+      current = false;
+    };
+  }, [period, world, query]);
 
-      switch (activeTab) {
-        case "daily":
-          topScores = await getTopScoresDaily(10);
-          break;
-        case "weekly":
-          topScores = await getTopScoresWeekly(10);
-          break;
-        case "monthly":
-          topScores = await getTopScoresMonthly(10);
-          break;
-        case "allTime":
-        default:
-          topScores = await getTopScores(10);
-          break;
-      }
-
-      if (!current) return;
-      setScores(topScores);
-      setLoading(false);
-    }
-
-    fetchScores();
-    return () => { current = false; };
-  }, [activeTab]);
-
-  const getRankEmoji = (rank: number) => {
-    switch (rank) {
-      case 1:
-        return "🥇";
-      case 2:
-        return "🥈";
-      case 3:
-        return "🥉";
-      default:
-        return `#${rank}`;
-    }
-  };
-
-  const getRankClass = (rank: number) => {
-    switch (rank) {
-      case 1:
-        return "rank-gold";
-      case 2:
-        return "rank-silver";
-      case 3:
-        return "rank-bronze";
-      default:
-        return "";
-    }
-  };
-
+  const loading = result?.query !== query;
+  const rows = result?.rows;
   return (
     <div className="leaderboard-container">
-      <div className="leaderboard-header">
-        <h2 className="leaderboard-title">Leaderboard</h2>
-      </div>
-
+      <h2>Leaderboard</h2>
       <div className="leaderboard-tabs">
-        <button
-          className={`leaderboard-tab ${activeTab === "daily" ? "leaderboard-tab--active" : ""}`}
-          onClick={() => setActiveTab("daily")}
-        >
-          Daily
-        </button>
-        <button
-          className={`leaderboard-tab ${activeTab === "weekly" ? "leaderboard-tab--active" : ""}`}
-          onClick={() => setActiveTab("weekly")}
-        >
-          Weekly
-        </button>
-        <button
-          className={`leaderboard-tab ${activeTab === "monthly" ? "leaderboard-tab--active" : ""}`}
-          onClick={() => setActiveTab("monthly")}
-        >
-          Monthly
-        </button>
-        <button
-          className={`leaderboard-tab ${activeTab === "allTime" ? "leaderboard-tab--active" : ""}`}
-          onClick={() => setActiveTab("allTime")}
-        >
-          All Time
-        </button>
+        {periods.map(({ label }, i) => (
+          <button
+            key={label}
+            aria-pressed={period === i}
+            className={
+              "leaderboard-tab" + (period === i ? " leaderboard-tab--active" : "")
+            }
+            onClick={() => setPeriod(i)}
+          >
+            {label}
+          </button>
+        ))}
       </div>
-
+      <select
+        className="leaderboard-world"
+        aria-label="World"
+        value={world}
+        onChange={(event) => setWorld(Number(event.target.value))}
+      >
+        <option value={-1}>All worlds</option>
+        {worlds.map(({ name }, i) => (
+          <option key={name} value={i}>
+            {name}
+          </option>
+        ))}
+      </select>
       {loading ? (
-        <div className="leaderboard-loading">Loading scores...</div>
-      ) : scores.length === 0 ? (
+        <div className="leaderboard-loading">Loading scores…</div>
+      ) : !rows ? (
         <div className="leaderboard-empty">
-          <p>No scores yet!</p>
-          <p className="leaderboard-empty-subtitle">Be the first to play</p>
+          <p>Could not load scores.</p>
+          <button
+            className="secondary"
+            onClick={() => setAttempt((count) => count + 1)}
+          >
+            Try again
+          </button>
         </div>
+      ) : rows.length === 0 ? (
+        <div className="leaderboard-empty">No scores yet. Set the first one!</div>
       ) : (
         <div className="leaderboard-list">
-          {scores.map((score, index) => (
-            <div key={score.id} className={`leaderboard-entry ${getRankClass(index + 1)}`} style={{ animationDelay: `${index * 0.05}s` }}>
-              <div className="leaderboard-rank">{getRankEmoji(index + 1)}</div>
+          {rows.map((row) => (
+            <div key={row.username} className="leaderboard-entry">
+              <div>{medals[row.place - 1] ?? "#" + row.place}</div>
               <div className="leaderboard-username">
-                {score.country && <span className="country-flag">{getCountryFlag(score.country)} </span>}
-                {score.username}
+                {row.country && getCountryFlag(row.country) + " "}
+                {row.username}
+                <small>
+                  Level {row.level}
+                  {world < 0 && " · " + worlds[row.world].name}
+                </small>
               </div>
-              <div className="leaderboard-score">{score.score}</div>
+              <div className="leaderboard-score">
+                {row.score.toLocaleString()}
+              </div>
             </div>
           ))}
         </div>

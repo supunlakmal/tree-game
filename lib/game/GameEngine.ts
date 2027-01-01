@@ -44,7 +44,9 @@ export class GameEngine {
     .matches;
   private frameTime = 0;
   private frames = 0;
-  private quality = 1;
+  // Phones start lighter and may still step down further.
+  private readonly phone = window.matchMedia("(pointer: coarse)").matches;
+  private quality = this.phone ? 0.85 : 1;
   private driving = false;
   readonly audio: DriveAudio;
   private baseFov = CAMERA_FOV;
@@ -189,7 +191,7 @@ export class GameEngine {
       this.renderer,
       new THREE.WebGLRenderTarget(1, 1, {
         type: THREE.HalfFloatType,
-        samples: 4,
+        samples: this.phone ? 2 : 4,
       }),
     );
     this.bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.5, 0.55, 1);
@@ -229,7 +231,7 @@ export class GameEngine {
 
     const ratio = Math.min(
       window.devicePixelRatio,
-      1.6,
+      this.phone ? 1.35 : 1.6,
       Math.sqrt(2200000 / (width * height)),
     );
     this.renderer.setPixelRatio(ratio * this.quality);
@@ -255,7 +257,7 @@ export class GameEngine {
     rim.position.set(290, 110, PLANET_RADIUS + 118);
     rim.target.position.set(0, 0, PLANET_RADIUS);
     rim.castShadow = true;
-    rim.shadow.mapSize.setScalar(1024);
+    rim.shadow.mapSize.setScalar(this.phone ? 512 : 1024);
     Object.assign(rim.shadow.camera, {
       left: -155,
       right: 155,
@@ -427,9 +429,23 @@ export class GameEngine {
     this.camera.translateY((Math.random() - 0.5) * this.shake);
   }
 
+  private vibrate(kind: string) {
+    const pattern: Record<string, number | number[]> = {
+      bust: 90,
+      burn: 60,
+      wreck: [30, 30, 60],
+      boss: [30, 30, 60],
+      gold: 25,
+      level: [20, 40, 20],
+    };
+    if (this.phone && !this.reduce && pattern[kind])
+      navigator.vibrate?.(pattern[kind]);
+  }
+
   private playCues() {
     for (const cue of this.round.cues.splice(0)) {
       this.audio.cue(cue);
+      this.vibrate(cue.kind);
       if (cue.kind === "bust" || cue.kind === "burn") this.shake = 4;
       if (cue.kind === "wreck" || cue.kind === "boss") this.shake = 3;
       if (cue.kind === "gold") this.shake = Math.max(this.shake, 1.4);

@@ -26,7 +26,10 @@ export async function requireUser(request: Request): Promise<string | Response> 
   const token = request.headers.get("authorization")?.replace(/^Bearer /i, "");
   if (!token) return fail(401, "Sign in first");
   const { data, error } = await admin.auth.getUser(token);
-  return error || !data.user ? fail(401, "Sign in again") : data.user.id;
+  if (data.user) return data.user.id;
+  // A sign-in service that is down says nothing about this player.
+  const refused = error?.status && error.status >= 400 && error.status < 500;
+  return refused ? fail(401, "Sign in again") : fail(503, "Try again later");
 }
 
 /** Calls a database function. Duplicate keys return "duplicate". */

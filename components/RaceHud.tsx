@@ -1,5 +1,6 @@
 import type { Hud } from "@/lib/game/arcade";
 import { GAME_DURATION_SECONDS } from "@/lib/game/config";
+import { Tips } from "./Tips";
 import { levelAt } from "@/lib/game/levels";
 
 interface RaceHudProps {
@@ -140,6 +141,7 @@ export function RaceHud({
           ))}
         </div>
       )}
+      {hud && !replay && <Tips hud={hud} />}
       {hud?.message && (
         <div className={"point point--" + hud.tone} key={hud.event}>
           {hud.message}

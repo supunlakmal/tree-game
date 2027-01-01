@@ -8,14 +8,10 @@ import { RaceResults } from "@/components/RaceResults";
 import {
   clearStoredUsername,
   getStoredUsername,
-  updateLastPlayed,
-  updateUserCountry,
 } from "@/lib/auth";
-import { detectUserCountry } from "@/lib/geo";
 import { useGameEngine } from "@/lib/game/useGameEngine";
 import {
   cars,
-  worlds,
   profile,
   saveProfile,
   nextTarget,
@@ -23,14 +19,29 @@ import {
   type Profile,
 } from "@/lib/game/arcade";
 import type { GameEngineOptions } from "@/lib/game/GameEngine";
-import { applyRun, today, type MissionState } from "@/lib/game/missions";
-import { saveScore } from "@/lib/scores";
-import { supabase } from "@/lib/supabase";
+import { today, type MissionState } from "@/lib/game/missions";
+import { settleRun } from "@/lib/game/progress";
+import { RULES_VERSION, packKeys } from "@/lib/game/submission";
+import {
+  accountEmail,
+  isOnline,
+  queueRun,
+  sendRuns,
+  signOut,
+  type RunStatus,
+} from "@/lib/online";
+import { saveLocalScore } from "@/lib/scores";
 
 // Enter works right away, without scrolling the score off small screens.
 function focusQuietly(button: HTMLButtonElement | null) {
   button?.focus({ preventScroll: true });
 }
+const runStatus: Record<RunStatus, string> = {
+  saved: "Score confirmed and on the leaderboard",
+  waiting: "No connection. This run will be sent next time you play",
+  refused: "This run could not be confirmed, so it was not ranked",
+  outdated: "The game was updated. Reload the page to save scores",
+};
 function ghostKey(name: string, driver: Profile) {
   return "palm-path:" + name.toLowerCase() + ":" + driver.world;
 }
@@ -58,6 +69,7 @@ export default function Game() {
   const [target, setTarget] = useState("");
   const [missions, setMissions] = useState<MissionState | null>(null);
   const [music, setMusic] = useState(true);
+  const [canLeave, setCanLeave] = useState(false);
   const [copied, setCopied] = useState(false);
   const recording = useRef<number[]>([]);
   const finished = hud?.time === 0;
@@ -85,14 +97,10 @@ export default function Game() {
     });
     setMusic(localStorage.getItem("night-drive-music") !== "false");
     setMuted(localStorage.getItem("night-drive-muted") === "true");
-    if (supabase) {
-      void updateLastPlayed(player);
-      detectUserCountry()
-        .then((country) => {
-          if (country) void updateUserCountry(player, country);
-        })
-        .catch(() => {});
-    }
+    // Signing out of an account without an email would lose it for good.
+    void accountEmail().then((email) =>
+      setCanLeave(!isOnline(player) || !!email),
+    );
   }, [router]);
 
   // A new options object rebuilds the engine, so no page reload is needed.
@@ -129,37 +137,24 @@ export default function Game() {
     saved.current = true;
     recording.current = engine.current?.inputs || [];
     const driver = profile(name);
-    const daily = applyRun(driver.missions, today(), hud);
-    const bonus = daily.coins;
-    setMissions(daily.state);
-    const coins = driver.coins + hud.coins + bonus;
+    const settled = settleRun(driver, hud, today());
+    setMissions(settled.profile.missions);
     setBest(hud.score > driver.best);
-    setTarget(nextTarget(hud, coins, driver.owned));
-    const unlocks = [...cars, ...worlds]
-      .filter(
-        (item) =>
-          !driver.owned.includes(item.name) &&
-          item.cost > driver.coins &&
-          item.cost <= coins,
-      )
-      .map((item) => item.name);
+    setTarget(nextTarget(hud, settled.profile.coins, driver.owned));
+    const { earned, missionCoins, affordable } = settled;
+    setReward(
+      "+" +
+        earned +
+        " coins" +
+        (missionCoins ? " · " + missionCoins + " from missions" : "") +
+        (affordable.length
+          ? " · You can now afford " + affordable.join(", ")
+          : ""),
+    );
     try {
-      saveProfile(name, {
-        ...driver,
-        coins,
-        best: Math.max(driver.best, hud.score),
-        bestLevel: Math.max(driver.bestLevel, hud.level),
-        missions: daily.state,
-      });
-      setReward(
-        "+" +
-          (hud.coins + bonus) +
-          " coins" +
-          (bonus ? " · " + bonus + " from missions" : "") +
-          (unlocks.length ? " · You can now afford " + unlocks.join(", ") : ""),
-      );
+      saveProfile(name, settled.profile);
     } catch {
-      setReward("Could not save coins");
+      setReward("Could not save coins on this device");
     }
     try {
       const key = ghostKey(name, options.profile);
@@ -174,15 +169,30 @@ export default function Game() {
     } catch {
       /* A full browser cache should not block score saving. */
     }
-    saveScore(name, hud.score).then((result) =>
-      setStatus(
-        result.success
-          ? supabase
-            ? "Score saved"
-            : "Saved on this device"
-          : "Could not save score",
-      ),
-    );
+    const { world, car } = options.profile;
+    const local = saveLocalScore({
+      username: name,
+      score: hud.score,
+      level: hud.level,
+      world,
+    });
+    if (!isOnline(name) || !engine.current) {
+      setStatus(local ? "Saved on this device" : "Could not save score");
+      return;
+    }
+    try {
+      queueRun({
+        rules: RULES_VERSION,
+        world,
+        car,
+        reduce: engine.current.reduce,
+        keys: packKeys(recording.current),
+      });
+    } catch {
+      setStatus("Could not save score");
+      return;
+    }
+    void sendRuns().then((result) => setStatus(runStatus[result]));
   }, [finished, name, hud, options, engine, replay]);
 
   useEffect(() => {
@@ -307,14 +317,17 @@ export default function Game() {
             <button className="secondary" onClick={() => router.push("/")}>
               Main menu
             </button>
-            <button
-              onClick={() => {
-                clearStoredUsername();
-                router.replace("/");
-              }}
-            >
-              Log out
-            </button>
+            {canLeave && (
+              <button
+                onClick={async () => {
+                  if (isOnline(name)) await signOut();
+                  clearStoredUsername();
+                  router.replace("/");
+                }}
+              >
+                Log out
+              </button>
+            )}
           </section>
         </div>
       )}

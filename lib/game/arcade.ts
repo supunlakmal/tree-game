@@ -148,6 +148,10 @@ export function profile(name: string): Profile {
     return { ...defaultProfile };
   }
 }
+export const hasProfile = (name: string) =>
+  localStorage.getItem(profileKey(name)) !== null;
+export const removeProfile = (name: string) =>
+  localStorage.removeItem(profileKey(name));
 export function saveProfile(name: string, data: Profile) {
   localStorage.setItem(profileKey(name), JSON.stringify(data));
 }
@@ -364,6 +368,7 @@ export class Round {
       longest: this.longest,
       multiplier: this.multiplier,
       time: Math.ceil(this.time),
+      elapsed: this.elapsed,
       event: this.event,
       message: this.message,
       cops: this.cops,

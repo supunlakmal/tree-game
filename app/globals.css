@@ -1182,3 +1182,73 @@ button:disabled .preview {
     transform: translateX(-380px);
   }
 }
+
+.tip {
+  position: absolute;
+  left: 50%;
+  bottom: 8%;
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: min(440px, 52vw);
+  padding: 11px 20px;
+  border: 1px solid #ffda7066;
+  border-radius: 9px;
+  background: #070d17e0;
+  text-align: center;
+  font-weight: bold;
+  font-size: 15px;
+  pointer-events: none;
+  animation: tip 0.3s ease-out;
+}
+@keyframes tip {
+  from {
+    opacity: 0;
+    transform: translate(-50%, 12px);
+  }
+}
+@media (any-pointer: coarse) {
+  .tip {
+    bottom: 27%;
+    max-width: 88vw;
+  }
+}
+@media (max-height: 540px) and (orientation: landscape) {
+  .tip {
+    bottom: 5%;
+    max-width: 36vw;
+    padding: 8px 12px;
+    font-size: 12px;
+  }
+}
+.leaderboard-world {
+  width: 100%;
+  margin-bottom: 10px;
+  padding: 10px 12px;
+  border: var(--edge);
+  border-radius: 7px;
+  background: #11141d;
+  color: inherit;
+  font: inherit;
+  font-size: 14px;
+}
+.leaderboard-username small {
+  display: block;
+  letter-spacing: 0;
+  text-transform: none;
+  font-weight: normal;
+}
+.leaderboard-empty .secondary {
+  margin: 12px auto 0;
+}
+#email {
+  height: 48px;
+  margin: 7px 0 12px;
+  padding: 0 14px;
+}
+.account-actions {
+  margin-bottom: 12px;
+}
+dialog [role="status"] {
+  margin-top: 10px;
+  color: #ffda70;
+}

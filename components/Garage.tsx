@@ -13,6 +13,7 @@ import {
 } from "@/lib/game/arcade";
 import { missionState, today, type MissionState } from "@/lib/game/missions";
 import { worldHints } from "@/lib/game/worldRules";
+import { buyOnline, changeDriver, isOnline } from "@/lib/online";
 import { Missions } from "./Missions";
 const hex = (color: number) => "#" + color.toString(16).padStart(6, "0");
 
@@ -45,16 +46,25 @@ function Coupe({ model, paint }: { model: number; paint: string }) {
 export default function Garage({ name }: { name: string }) {
   const ref = useRef<HTMLDialogElement>(null);
   const [driver, setDriver] = useState(defaultProfile);
+  const [note, setNote] = useState("");
   // Set on opening, because the page itself is built ahead of time.
   const [missions, setMissions] = useState<MissionState | null>(null);
   function change(patch: Partial<Profile>) {
     const next = { ...driver, ...patch };
     setDriver(next);
-    if (name) saveProfile(name, next);
+    if (!name) return;
+    saveProfile(name, next);
+    if (isOnline(name)) void changeDriver(name, patch);
   }
-  function choose(key: "car" | "world", i: number, item: Item) {
-    const next = driver.owned.includes(item.name) ? driver : buy(driver, item);
-    if (next) change({ ...next, [key]: i });
+  async function choose(key: "car" | "world", i: number, item: Item) {
+    if (driver.owned.includes(item.name)) return change({ [key]: i });
+    const next = buy(driver, item);
+    if (!next) return;
+    if (!isOnline(name)) return change({ ...next, [key]: i });
+    // Online purchases only count once the server agrees.
+    setNote("Buying…");
+    setNote((await buyOnline(key, item)) ?? "");
+    setDriver(profile(name));
   }
   return (
     <>
@@ -63,6 +73,7 @@ export default function Garage({ name }: { name: string }) {
         className="secondary garage-link"
         onClick={() => {
           const saved = profile(name);
+          setNote("");
           setDriver(saved);
           setMissions(missionState(saved.missions, today()));
           ref.current?.showModal();
@@ -99,7 +110,7 @@ export default function Garage({ name }: { name: string }) {
                   <button
                     type="button"
                     key={item.name}
-                    disabled={locked || !name}
+                    disabled={locked || !name || note === "Buying…"}
                     aria-pressed={driver[key] === i}
                     onClick={() => choose(key, i, item)}
                   >
@@ -164,7 +175,7 @@ export default function Garage({ name }: { name: string }) {
         </label>
         <p>
           {name
-            ? "Coins and purchases are kept on this device."
+            ? note || "Every finished run earns coins."
             : "Enter a driver name in the menu to customize."}
         </p>
         <button

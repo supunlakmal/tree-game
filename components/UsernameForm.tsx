@@ -2,10 +2,11 @@
 
 import {
   getStoredUsername,
-  loginOrRegister,
   setStoredUsername,
   validateUsername,
 } from "@/lib/auth";
+import { restoreDriver, startDriver } from "@/lib/online";
+import Account from "./Account";
 import Garage from "./Garage";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
@@ -15,7 +16,11 @@ export default function UsernameForm() {
   const [username, setUsername] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  useEffect(() => setUsername(getStoredUsername() ?? ""), []);
+  useEffect(() => {
+    setUsername(getStoredUsername() ?? "");
+    // Covers returning from an email link on a new device.
+    void restoreDriver().then((name) => name && setUsername(name));
+  }, []);
 
   async function play(event: React.FormEvent) {
     event.preventDefault();
@@ -24,8 +29,12 @@ export default function UsernameForm() {
     if (!validation.valid) return setError(validation.error ?? "");
     setBusy(true);
     try {
-      const result = await loginOrRegister(name);
-      if (!result.success) throw new Error(result.error);
+      const problem = await startDriver(name);
+      if (problem) {
+        setError(problem);
+        setBusy(false);
+        return;
+      }
       setStoredUsername(name);
       router.push("/game");
     } catch {
@@ -35,7 +44,7 @@ export default function UsernameForm() {
   }
 
   return (
-    <form onSubmit={play}>
+    <form onSubmit={play} noValidate>
       <label htmlFor="driver">Driver name</label>
       <div className="field">
         <svg
@@ -77,7 +86,8 @@ export default function UsernameForm() {
           <path d="m4 2 8 8-8 8m10-16 8 8-8 8" />
         </svg>
       </button>
-    <Garage name={username.trim()} />
+      <Garage name={username.trim()} />
+      <Account />
     </form>
   );
 }
