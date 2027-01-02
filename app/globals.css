@@ -479,12 +479,15 @@ h2 {
 }
 .veil {
   display: grid;
+  /* A visible scrollbar must not push the panel sideways. */
+  grid-template-columns: minmax(0, 1fr);
   touch-action: pan-y;
   place-items: center;
   overflow: auto;
   padding: 15px;
 }
 .panel {
+  max-width: 100%;
   display: grid;
   gap: 16px;
   text-align: center;
@@ -1059,7 +1062,7 @@ button:disabled .preview {
     width: 92vw;
   }
   .telemetry {
-    top: calc(max(18px, env(safe-area-inset-top)) + 124px);
+    top: calc(max(18px, env(safe-area-inset-top)) + 132px);
   }
   .banner {
     top: calc(max(18px, env(safe-area-inset-top)) + 262px);
@@ -1070,7 +1073,7 @@ button:disabled .preview {
 }
 @media (max-width: 620px) and (any-pointer: coarse) {
   .speedo {
-    top: calc(max(18px, env(safe-area-inset-top)) + 120px);
+    top: calc(max(18px, env(safe-area-inset-top)) + 132px);
   }
   .hint {
     bottom: 68%;
