@@ -100,9 +100,9 @@ function plateTexture() {
     c.lineWidth = 3;
     c.strokeRect(3, 3, 122, 34);
     c.fillStyle = "#1b2440";
-    c.font = "bold 27px Arial";
+    c.font = "bold 20px Arial";
     c.textAlign = "center";
-    c.fillText("PALM 60", 64, 30);
+    c.fillText("WRECK 60", 64, 27);
   });
   if (map) map.colorSpace = THREE.SRGBColorSpace;
   return map;

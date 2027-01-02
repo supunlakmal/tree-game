@@ -214,7 +214,7 @@ small {
   background: currentColor;
 }
 h1 {
-  font-size: clamp(90px, min(10.4vw, 15vh), 185px);
+  font-size: clamp(90px, min(11.8vw, 17vh), 210px);
   line-height: 0.79;
   letter-spacing: -0.035em;
   margin: 2.2vh 0 3vh -0.025em;
@@ -281,6 +281,28 @@ footer {
   gap: 28px;
   font-size: 13px;
   color: #c2c6ce;
+}
+.creator {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  margin-left: auto;
+}
+.creator a {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 8px 0;
+  color: white;
+  font-weight: bold;
+}
+.creator a:not(:hover) {
+  text-decoration: none;
+}
+.creator svg {
+  width: 16px;
+  height: 16px;
+  fill: currentColor;
 }
 kbd {
   display: inline-block;
@@ -500,7 +522,7 @@ h2 {
   display: none;
 }
 @media (any-pointer: coarse) {
-  footer,
+  footer > span,
   .hint span:first-child {
     display: none;
   }
@@ -589,6 +611,9 @@ h2 {
   h1 em {
     margin-left: 0;
   }
+  .menu section > .kicker {
+    letter-spacing: 0.1em;
+  }
   form {
     margin-top: 20px;
     width: 100%;
@@ -618,7 +643,8 @@ h2 {
     padding: 12px 4vw;
   }
   .menu section {
-    margin: 12px 0;
+    margin: 4px 0 12px;
+    width: min(560px, 100%);
   }
   h1 {
     font-size: min(9vw, 64px);
@@ -862,7 +888,7 @@ button:disabled .preview {
     padding: 22px;
   }
   .menu h1 {
-    font-size: 14.4vw;
+    font-size: min(18vw, 9svh);
   }
   .menu section {
     margin-top: 28svh;

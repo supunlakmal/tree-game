@@ -2,9 +2,9 @@ import "./globals.css";
 import UiSounds from "@/components/UiSounds";
 
 export const metadata = {
-  title: "Palmageddon",
+  title: "Wreckwood: smash trees, jump worlds",
   description:
-    "Smash trees, dodge patrols and choose your way through twenty tiny worlds.",
+    "Smash trees to beat the clock, outrun the cops and drive through portals into twenty tiny worlds. Free in your browser.",
 };
 
 export default function RootLayout({

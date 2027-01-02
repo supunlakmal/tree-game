@@ -253,7 +253,7 @@ export default function Game() {
       hud?.level +
       " with " +
       hud?.score.toLocaleString() +
-      " points in Palmageddon! " +
+      " points in Wreckwood! " +
       location.origin;
     try {
       if (navigator.share) await navigator.share({ text });

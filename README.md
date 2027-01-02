@@ -1,13 +1,14 @@
-# Palmageddon
+# Wreckwood
 
-An arcade driving game built with Next.js and Three.js. Smash palms to buy time, clear goals to level up, avoid patrols and beat a boss every fifth level.
+An arcade driving game built with Next.js and Three.js. Smash trees to buy time, clear three goals to open the portals, avoid patrols and beat the bosses.
 
 ![Gameplay preview](./Screenshot%202026-01-06%20133558.png)
 
 ## How it plays
-- A run starts with 60 seconds. Palms add time, patrols take 4 seconds away, and the run ends at zero.
-- Every level opens a portal. The next place is visible inside it, and surrounds the car once it drives through: ten places in all, from a neon city to the moon.
-- Six worlds, each with its own rule, and three cars. The chosen world sets the first place and how the car drives. Both are bought with coins earned in runs.
+- A run starts with 60 seconds, which is also the most the clock can hold. Trees add time, patrols take it away, and the run ends at zero.
+- Each world has three goals. Then two portals open, one normal and one hard, with the next place visible inside. There are twenty places, each with its own trees and its own way to drive, such as ice, mud or low gravity.
+- Every second world ends with one of three bosses. Each world gives up to three stars.
+- A run starts in a random world, or in one the player has bought. Worlds and three cars are bought with coins earned in runs.
 - Three daily missions, the same for everyone, changing at midnight UTC.
 - Keyboard: `WASD` or arrow keys, `Esc` to pause. Touch devices get on-screen buttons.
 
