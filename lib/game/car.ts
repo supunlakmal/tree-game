@@ -389,7 +389,8 @@ export class Car extends THREE.Object3D {
   }
 
   private createLights() {
-    const beam = new THREE.SpotLight(0xffe9cc, 15000, 260, 0.56, 0.8, 1.4);
+    // Falls off slowly: as bright far ahead, but no glare close to the car.
+    const beam = new THREE.SpotLight(0xffe9cc, 1500, 260, 0.56, 0.8, 0.9);
     beam.position.set(11, 0, 1);
     beam.target.position.set(60, 0, -5);
     this.add(beam, beam.target);

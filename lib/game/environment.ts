@@ -8,6 +8,7 @@ import {
   createGroundMaps,
   createMoonTexture,
 } from "./noise";
+import { softLimit } from "./softlight";
 import { scenes } from "./scenes";
 import { createTree, type Tree } from "./trees";
 import { SKY } from "./sky";
@@ -30,6 +31,8 @@ export function createPlanetSurface(color: number) {
       roughness: 1,
     }),
   );
+  ground.material.onBeforeCompile = (shader) =>
+    softLimit(shader, 0.8, "1.45");
   ground.receiveShadow = true;
   return ground;
 }
@@ -130,7 +133,7 @@ export class PalmField extends THREE.InstancedMesh {
   }
   private readonly shade = { value: 1 };
   private readonly shine = { value: 1 };
-  private readonly goldColor = new THREE.Color(9, 4.2, 0.35);
+  private readonly goldColor = new THREE.Color(4.4, 2.3, 0.22);
   /** Fit the palms to the light of the place. */
   light(palm: number, ambient: number) {
     this.shade.value = palm;
@@ -191,6 +194,12 @@ export class PalmField extends THREE.InstancedMesh {
             vColor.rgb *= instanceColor.r > 2.0 ? uShine : uShade;
           #endif`,
         );
+      // Tubes and lamps, painted brighter than white, may still glow a little.
+      softLimit(
+        shader,
+        0.7,
+        "(1.1 + 0.45 * clamp(max(vColor.r, vColor.g) - 1.1, 0.0, 2.0))",
+      );
     };
     this.light(scenes[world].palm, scenes[world].ambient);
     this.shapes.set("palm", this.geometry);

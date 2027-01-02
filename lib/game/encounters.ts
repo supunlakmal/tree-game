@@ -87,7 +87,7 @@ export class Encounters extends THREE.Group {
   readonly path: number[] = [];
   private chips = new THREE.InstancedMesh(
     new THREE.BoxGeometry(1, 1, 1),
-    new THREE.MeshBasicMaterial({ color: new THREE.Color(3.2, 0.9, 0.2) }),
+    new THREE.MeshBasicMaterial({ color: new THREE.Color(1.9, 0.6, 0.15) }),
     48,
   );
   private fragment = new THREE.Object3D();
@@ -126,9 +126,9 @@ export class Encounters extends THREE.Group {
 
   burst(time: number, kind: "palm" | "gold" | "crash" | "wreck") {
     this.burstSize = { palm: 1, gold: 1.35, crash: 1.2, wreck: 2 }[kind];
-    if (kind === "gold") this.chips.material.color.setRGB(5, 2.8, 0.3);
-    else if (kind === "wreck") this.chips.material.color.setRGB(1, 2.6, 6);
-    else this.chips.material.color.setRGB(3.2, 0.9, 0.2);
+    if (kind === "gold") this.chips.material.color.setRGB(2.4, 1.4, 0.2);
+    else if (kind === "wreck") this.chips.material.color.setRGB(0.6, 1.6, 3.4);
+    else this.chips.material.color.setRGB(1.9, 0.6, 0.15);
     this.burstAt = time;
     this.burstCenter.copy(this.driver);
   }

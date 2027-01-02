@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { soften } from "./softlight";
 import { ShaderPass } from "three/addons/postprocessing/ShaderPass.js";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import type { Palette } from "./backdrop";
@@ -42,8 +43,10 @@ function tuft() {
 function groundCover(world: number, palms: THREE.Vector3[], amount: number) {
   const group = new THREE.Group();
   const spots = spotsFor(world, palms).map((s) => new THREE.Vector3(s.x, s.y, s.z));
-  const rocks = new THREE.MeshLambertMaterial({ flatShading: true });
-  const plants = new THREE.MeshLambertMaterial({ side: THREE.DoubleSide });
+  const rocks = soften(new THREE.MeshLambertMaterial({ flatShading: true }));
+  const plants = soften(
+    new THREE.MeshLambertMaterial({ side: THREE.DoubleSide }),
+  );
   const part = new THREE.Object3D();
   // Sorted into patches, so only those near the car are drawn.
   const scatter = (
@@ -146,7 +149,7 @@ export class Scenery extends THREE.Group {
 
     this.chunks = new THREE.InstancedMesh(
       new THREE.BoxGeometry(1, 1, 1),
-      new THREE.MeshStandardMaterial({ roughness: 0.9 }),
+      soften(new THREE.MeshStandardMaterial({ roughness: 0.9 })),
       CHUNKS,
     );
     this.matrix4.makeScale(0, 0, 0);
