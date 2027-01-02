@@ -20,6 +20,7 @@ import {
 } from "@/lib/game/arcade";
 import type { GameEngineOptions } from "@/lib/game/GameEngine";
 import { today, type MissionState } from "@/lib/game/missions";
+import { newTrip } from "@/lib/game/scenes";
 import { settleRun } from "@/lib/game/progress";
 import { RULES_VERSION, packKeys } from "@/lib/game/submission";
 import {
@@ -94,6 +95,7 @@ export default function Game() {
       profile: driver,
       ghost: loadGhost(player, driver),
       onHud: setHud,
+      trip: newTrip(driver.world),
     });
     setMusic(localStorage.getItem("night-drive-music") !== "false");
     setMuted(localStorage.getItem("night-drive-muted") === "true");
@@ -118,6 +120,7 @@ export default function Game() {
       profile: driver,
       ghost: loadGhost(name, driver),
       onHud: setHud,
+      trip: newTrip(driver.world),
     });
   }, [name]);
 

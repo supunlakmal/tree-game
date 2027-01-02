@@ -91,6 +91,16 @@ const bends: Partial<Record<Tree, number>> = {
   snowy: 0.3,
   city: 0.3,
   alien: 0.6,
+  candy: 0.15,
+  coral: 0.7,
+  blossom: 0.5,
+  column: 0,
+  twisted: 0.25,
+  gem: 0,
+  cloud: 0.5,
+  maple: 0.5,
+  antenna: 0.06,
+  pine: 0.3,
 };
 
 export class PalmField extends THREE.InstancedMesh {
@@ -135,6 +145,14 @@ export class PalmField extends THREE.InstancedMesh {
     const shape = this.shapes.get(kind) ?? createTree(kind);
     this.shapes.set(kind, shape);
     return shape;
+  }
+  /** Frees every shape but this one. */
+  keep(kind: Tree) {
+    for (const [other, shape] of this.shapes)
+      if (other !== kind) {
+        shape.dispose();
+        this.shapes.delete(other);
+      }
   }
   /** Same trees in the same spots, but another kind. Looks only. */
   plant(kind: Tree) {

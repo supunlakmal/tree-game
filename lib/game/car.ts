@@ -1,5 +1,6 @@
 import * as THREE from "three";
 
+import { Wear, wearable } from "./outfit";
 import { settled } from "./settled";
 import { paintTexture } from "./texture";
 import { createBrake, createCoupe, createWheel } from "./coupe";
@@ -49,6 +50,11 @@ export class Car extends THREE.Object3D {
   private heave = { at: 0, rate: 0 };
   private rolled = 0;
   private chassis = new THREE.Group();
+  /** What the car wears in this place. */
+  private readonly wear = new Wear();
+  private stripes!: THREE.MeshStandardMaterial;
+  private readonly alloys: THREE.MeshStandardMaterial[] = [];
+  private underglow!: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>;
   private brake = new THREE.PointLight(0xff1a0a, 30, 36, 1.4);
   private lamps!: THREE.MeshBasicMaterial;
   private streak!: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>;
@@ -82,6 +88,16 @@ export class Car extends THREE.Object3D {
     this.createLights();
 
     this.position.set(0, 0, PLANET_RADIUS + CAR_SURFACE_OFFSET);
+  }
+
+  /** Looks only. Shape, speed and the player's paint stay. */
+  dress(wear: Wear) {
+    this.wear.copy(wear);
+    this.stripes.color.copy(wear.stripe);
+    for (const alloy of this.alloys) alloy.color.copy(wear.wheel);
+    this.underglow.material.color
+      .copy(wear.accent)
+      .multiplyScalar(wear.glow);
   }
 
   settle() {
@@ -238,7 +254,12 @@ export class Car extends THREE.Object3D {
   }
 
   private createBody() {
-    const { group, lamps } = createCoupe({ ...this.options, detail: shown });
+    const { group, lamps, materials } = createCoupe({
+      ...this.options,
+      detail: shown,
+    });
+    this.stripes = materials.stripe;
+    if (shown) wearable(materials.paint, this.wear);
     this.chassis.add(group);
     this.lamps = lamps;
 
@@ -295,6 +316,33 @@ export class Car extends THREE.Object3D {
         depthWrite: false,
       }),
     );
+    const pool = paintTexture(64, 64, (c) => {
+      const soft = c.createRadialGradient(32, 32, 6, 32, 32, 32);
+      soft.addColorStop(0, "#ddd");
+      soft.addColorStop(0.35, "#777");
+      soft.addColorStop(0.7, "#1c1c1c");
+      soft.addColorStop(1, "#000");
+      c.fillStyle = soft;
+      c.fillRect(0, 0, 64, 64);
+    });
+    this.underglow = new THREE.Mesh(
+      new THREE.PlaneGeometry(42, 27),
+      new THREE.MeshBasicMaterial({
+        map: pool,
+        color: 0,
+        blending: THREE.AdditiveBlending,
+        transparent: true,
+        depthWrite: false,
+      }),
+    );
+    this.underglow.position.z = -3.9;
+    this.underglow.renderOrder = 1;
+    this.underglow.onBeforeRender = () => {
+      // Stays on the ground while the car jumps.
+      this.underglow.position.z = -3.9 - this.jumpHeight;
+      this.underglow.material.opacity = Math.max(0, 1 - this.jumpHeight / 7);
+    };
+    this.add(this.underglow);
     this.streak.rotation.z = Math.PI / 2;
     this.streak.position.set(-28.5, 0, -3.9);
     this.streak.renderOrder = 1;
@@ -335,6 +383,7 @@ export class Car extends THREE.Object3D {
         brake.position.copy(wheel.position);
         this.add(wheel, brake);
         this.wheels.push(wheel);
+        this.alloys.push(wheel.userData.alloy);
         if (x > 0) this.frontBrakes.push(brake);
       }
   }

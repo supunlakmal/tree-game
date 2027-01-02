@@ -585,7 +585,7 @@ export function createCoupe({
     if (finish === "glass") mesh.renderOrder = 1;
     group.add(mesh);
   }
-  return { group, lamps: materials.lamp };
+  return { group, lamps: materials.lamp, materials };
 }
 
 export function createWheel(side: number, detail = false) {
@@ -660,6 +660,7 @@ export function createWheel(side: number, detail = false) {
   tire.castShadow = true;
   if (detail) rubber.side = alloy.side = THREE.DoubleSide;
   wheel.add(tire, new THREE.Mesh(mergeGeometries(metal)!, alloy));
+  wheel.userData.alloy = alloy;
   metal.forEach((part) => part.dispose());
   return wheel;
 }

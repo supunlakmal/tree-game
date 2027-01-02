@@ -9,7 +9,7 @@ export const MOON = 5;
 
 /** One line per world for the garage. */
 export const worldHints = [
-  "Classic driving",
+  "Classic driving, random start",
   "Hit boost pads",
   "Survive sandstorms",
   "Slide on ice",

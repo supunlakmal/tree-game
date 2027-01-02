@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import type { Power } from "./arcade";
 import { PLANET_RADIUS as R } from "./config";
-import { at, colored, ink, merge } from "./trees";
+import { at, colored, ink, merge } from "./shape";
 
 /** The colour that stands for a power everywhere: beam, effects and badges. */
 export const tints: Record<Power, number> = {
@@ -438,6 +438,8 @@ interface Wave {
   mesh: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>;
   age: number;
   seconds: number;
+  /** Stays with the car instead of lying on the ground. */
+  carried: boolean;
 }
 
 interface Driving {
@@ -570,6 +572,7 @@ export class PowerEffects extends THREE.Group {
       ),
       age: 1,
       seconds: 1,
+      carried: false,
     }));
     this.add(
       this.flames,
@@ -581,11 +584,16 @@ export class PowerEffects extends THREE.Group {
     this.traverse((part) => (part.frustumCulled = false));
   }
 
-  private wave(color: THREE.ColorRepresentation, size: number, seconds: number) {
+  private wave(
+    color: THREE.ColorRepresentation,
+    size: number,
+    seconds: number,
+    carried = false,
+  ) {
     const wave = this.waves.reduce((a, b) =>
       b.age / b.seconds > a.age / a.seconds ? b : a,
     );
-    Object.assign(wave, { age: 0, seconds });
+    Object.assign(wave, { age: 0, seconds, carried });
     const { uniforms } = wave.mesh.material;
     uniforms.uColor.value.set(color);
     uniforms.uSize.value = size;
@@ -593,7 +601,7 @@ export class PowerEffects extends THREE.Group {
 
   /** A short ring of light in the colour of the power. */
   collect(kind: Power) {
-    if (kind !== "Blast") this.wave(tints[kind], 20, 0.45);
+    if (kind !== "Blast") this.wave(tints[kind], 20, 0.45, true);
   }
 
   /** Something ran into the car. */
@@ -653,7 +661,7 @@ export class PowerEffects extends THREE.Group {
     for (const wave of this.waves) {
       wave.age += frame;
       wave.mesh.visible = wave.age < wave.seconds;
-      wave.mesh.position.z = floor;
+      wave.mesh.position.z = wave.carried ? -3.6 : floor;
       wave.mesh.material.uniforms.uAge.value = Math.min(
         1,
         wave.age / wave.seconds,

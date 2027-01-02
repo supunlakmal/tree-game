@@ -25,6 +25,8 @@ export interface GameEngineOptions {
   onHud: (hud: Hud) => void;
   ghost: number[];
   replay?: number[];
+  /** The places of this run, in order. Looks only. */
+  trip: number[];
 }
 
 export class GameEngine {
@@ -85,7 +87,7 @@ export class GameEngine {
   private readonly portal = new Portal();
   /** The place around the car and when it was reached. */
   private place = 0;
-  private arrived = -10;
+  private arrived = 0;
   private animationId?: number;
   private disposed = false;
 
@@ -353,6 +355,7 @@ export class GameEngine {
     this.scene.add(this.dustSystem.points);
     const { planet, palms } = this.sim;
     const { world } = this.options.profile;
+    const start = sceneAt(this.options.trip, 1);
     this.scenery = new Scenery(world, palms.positions, this.phone);
     planet.add(this.scenery);
     this.powerUps = new PowerUps(this.encounters.tokens, this.reduce);
@@ -363,12 +366,12 @@ export class GameEngine {
       this.scene,
       this.renderer,
       rim,
-      { planet, palms, scenery: this.scenery, dust: this.dustSystem },
-      world,
+      { planet, palms, scenery: this.scenery, dust: this.dustSystem, car: this.car },
+      start,
       this.phone,
     );
-    this.place = world;
-    this.audio.root = scenes[world].root;
+    this.place = start;
+    this.audio.root = scenes[start].root;
     this.sim.palms.onFall = (tree, heading) =>
       this.scenery.shatter(tree, heading, Math.abs(this.car.speed) * 60);
   }
@@ -488,12 +491,12 @@ export class GameEngine {
     fog.near = 75 - 65 * storm;
     fog.far = 460 - 250 * storm;
     this.animateCamera(frame);
-    const { world } = this.options.profile;
+    const { trip } = this.options;
     const { level } = this.round;
     this.backdrop.update(
       frame,
-      sceneAt(world, level),
-      sceneAt(world, level + 1),
+      sceneAt(trip, level),
+      sceneAt(trip, level + 1),
       this.camera.position,
       this.portals > 0,
     );

@@ -2,6 +2,8 @@ import * as THREE from "three";
 import { PLANET_RADIUS } from "./config";
 import type { DustParticleSystem } from "./dustParticleSystem";
 import { createPlanetSurface, createSkyDome, type PalmField } from "./environment";
+import type { Car } from "./car";
+import { Wear } from "./outfit";
 import { scenes } from "./scenes";
 import { paintSky, skySize, surface } from "./sky";
 import type { Tree } from "./trees";
@@ -20,6 +22,7 @@ export type Palette = Tones & {
   /** Nothing grows here. */
   bare: boolean;
   tree: Tree;
+  wear: Wear;
 };
 
 function paletteOf(index: number): Palette {
@@ -30,7 +33,8 @@ function paletteOf(index: number): Palette {
   // Where nothing grows, plants fade into the ground before they are hidden.
   if (!scene.plants) colors.plants.copy(colors.ground);
   const { ambient, palm, tree } = scene;
-  return { ...colors, ambient, palm, tree, bare: !scene.plants };
+  const wear = new Wear(scene.outfit);
+  return { ...colors, ambient, palm, tree, wear, bare: !scene.plants };
 }
 
 function skyTexture(image: HTMLCanvasElement | OffscreenCanvas) {
@@ -104,6 +108,7 @@ export class Backdrop {
       palms: PalmField;
       scenery: Scenery;
       dust: DustParticleSystem;
+      car: Car;
     },
     start: number,
     /** Phones get a smaller sky and fewer details in the portal. */
@@ -286,6 +291,7 @@ export class Backdrop {
     this.free(this.view);
     this.view = this.next!;
     this.next = undefined;
+    this.parts.palms.keep(this.view.colors.tree);
     this.waiting = false;
   }
 
@@ -299,6 +305,7 @@ export class Backdrop {
       this.mixed[tone].lerpColors(from[tone], to[tone], t);
     this.mixed.ambient = THREE.MathUtils.lerp(from.ambient, to.ambient, t);
     this.mixed.palm = THREE.MathUtils.lerp(from.palm, to.palm, t);
+    this.mixed.wear.lerp(from.wear, to.wear, t);
     this.mixed.bare = t < 1 ? from.bare && to.bare : to.bare;
     this.mixed.tree = t < 0.5 ? from.tree : to.tree;
     this.layer(next, 0, t);
@@ -319,6 +326,7 @@ export class Backdrop {
     parts.palms.light(colors.palm, colors.ambient);
     parts.palms.plant(colors.tree);
     parts.scenery.recolor(colors);
+    parts.car.dress(colors.wear);
     parts.dust.points.material.uniforms.uColor.value.copy(colors.dust);
   }
 

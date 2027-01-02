@@ -1,6 +1,7 @@
-import { BEACH, FOREST, HARBOUR, MARS, scenes } from "./scenes";
+import { paintBehind, paintFront, ridge } from "./skies";
+import { BEACH, CLOUDS, FOREST, HARBOUR, MARS, scenes } from "./scenes";
 
-type Painter = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
+export type Painter = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
 
 // The sky is drawn in a 4096 x 1024 full-dome space, but only this band of
 // rows is stored, at three times the detail.
@@ -31,7 +32,7 @@ export function surface(width: number, height: number) {
   return { canvas, ctx: canvas.getContext("2d")! };
 }
 
-function glow(
+export function glow(
   ctx: Painter,
   x: number,
   y: number,
@@ -67,8 +68,7 @@ export function* paintSky(
     sky.addColorStop(i / 5, color);
   ctx.fillStyle = sky;
   ctx.fillRect(0, 0, 4096, 1024);
-  // Bright morning skies have no stars.
-  const stars = world === FOREST || world === BEACH ? 0 : world === MARS ? 400 : 2600;
+  const { stars = 2600 } = scenes[world];
   for (let i = 0; i < stars; i++) {
     if (i % 200 === 0) yield;
     const y = SKY.top + Math.random() * 215;
@@ -81,21 +81,9 @@ export function* paintSky(
   }
   if (world === 0 || world === 4) yield* drawClouds(ctx);
   if (world === FOREST) glow(ctx, 2260, 480, 170, "#fff3cf");
-  if (world === 3) {
-    // Translucent curtains of aurora.
-    for (let x = 0; x < 4096; x += 2) {
-      if (x % 128 === 0) yield;
-      const top = 330 + 24 * Math.sin(x / 115) + 11 * Math.sin(x / 40);
-      const band = ctx.createLinearGradient(0, top - 65, 0, top + 72);
-      band.addColorStop(0, "#6aa8ff00");
-      band.addColorStop(0.8, "#54ffcc77");
-      band.addColorStop(1, "#3fffa000");
-      ctx.fillStyle = band;
-      ctx.globalAlpha = 0.58 + Math.random() * 0.42;
-      ctx.fillRect(x, top - 65, 2, 137);
-    }
-    ctx.globalAlpha = 1;
-  }
+  if (world === 3)
+    yield* aurora(ctx, 330, ["#6aa8ff00", "#54ffcc77", "#3fffa000"]);
+  yield* paintBehind(ctx, world);
   if (world === 5) {
     ctx.save();
     ctx.translate(2260, 446);
@@ -240,18 +228,11 @@ export function* paintSky(
   for (let layer = 0; layer < 3; layer++) {
     // Only a strip of shore is left in front of the sea.
     if (world === BEACH && layer < 2) continue;
+    if (world === CLOUDS) break;
     ctx.fillStyle = scenes[world].hills[layer];
     for (let x = 0; x < 4096; x++) {
       if (x % 512 === 0) yield;
-      const t = (x * Math.PI) / 2048 + layer * 6.8;
-      const y =
-        516 +
-        layer * 14 +
-        7 * Math.sin(t * 9) +
-        4 * Math.sin(t * 23) +
-        2.4 * Math.sin(t * 56) +
-        1.2 * Math.sin(t * 127) +
-        0.6 * Math.sin(t * 311);
+      const y = ridge(x, layer);
       ctx.fillRect(x, y, 1, 600);
       // Rows of pines, taller and darker as they come closer.
       if (world !== FOREST || x % (5 + layer * 3)) continue;
@@ -275,6 +256,7 @@ export function* paintSky(
       ctx.fillRect(0, 500 + layer * 14, 4096, 80);
     }
   }
+  yield* paintFront(ctx, world);
   if (world === 1) {
     for (let x = 0; x < 4096; x += 30) {
       if (x % 240 === 0) yield;
@@ -290,6 +272,29 @@ export function* paintSky(
         }
     }
   }
+}
+
+/** A translucent curtain of northern lights. */
+export function* aurora(
+  ctx: Painter,
+  height: number,
+  colors: string[],
+  phase = 0,
+  tall = 65,
+): Generator<undefined> {
+  for (let x = 0; x < 4096; x += 2) {
+    if (x % 128 === 0) yield;
+    const t = ((x / 4096) * Math.PI * 2) + phase;
+    const top = height + 24 * Math.sin(t * 6) + 11 * Math.sin(t * 16);
+    const band = ctx.createLinearGradient(0, top - tall, 0, top + tall);
+    band.addColorStop(0, colors[0]);
+    band.addColorStop(0.8, colors[1]);
+    band.addColorStop(1, colors[2]);
+    ctx.fillStyle = band;
+    ctx.globalAlpha = 0.58 + Math.random() * 0.42;
+    ctx.fillRect(x, top - tall, 2, tall * 2);
+  }
+  ctx.globalAlpha = 1;
 }
 
 // Long, soft bands of cloud, lit from below near the horizon.
