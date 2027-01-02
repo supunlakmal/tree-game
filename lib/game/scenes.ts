@@ -33,6 +33,7 @@ export interface Scene {
   outfit: Outfit;
   /** How it drives. */
   rule: Rule;
+  air: Air;
 }
 type Family = "night" | "bright" | "sand" | "cold" | "red";
 
@@ -47,7 +48,17 @@ export interface Outfit {
   pattern?: "lines" | "frost" | "cracks" | "dust";
 }
 
-type Style = "family" | "outfit" | "rule";
+/** The light in the air and the look of the film. */
+export interface Air {
+  /** Colour and strength of the shafts from the sun or moon. */
+  rays: number;
+  shine: number;
+  /** How high the painted sun stands, in rows of the sky. Else the moon. */
+  sun?: number;
+  contrast: number;
+}
+
+type Style = "family" | "outfit" | "rule" | "air";
 
 const covers: Omit<
   Scene,
@@ -412,7 +423,44 @@ const styles: Pick<Scene, Style>[] = [
   outfit: { accent, stripe, wheel, glow, pattern },
 })) as Pick<Scene, Style>[];
 
+const airs: Air[] = (
+  [
+    [0xbcd0ff, 0.1, 0.16],
+    [0xbcc8ff, 0.08, 0.2],
+    [0xfff0d0, 0, 0.16],
+    [0xd0e4ff, 0.08, 0.14],
+    [0xffb8a0, 0.06, 0.2],
+    [0xb9b4ff, 0, 0.24],
+    [0xbcd0ff, 0.1, 0.18],
+    [0xffe9d0, 0.2, 0.14, 452],
+    [0xfff3cf, 0.26, 0.14, 480],
+    [0xfff0c8, 0.2, 0.14, 486],
+    [0xffffff, 0, 0.08],
+    [0xb8fff4, 0.22, 0.14, 240],
+    [0xffd9c4, 0.18, 0.12, 430],
+    [0xfff0b0, 0.16, 0.14, 442],
+    [0xc8ffb0, 0.12, 0.18],
+    [0xff5ae0, 0, 0.2],
+    [0xfff4c8, 0.14, 0.1, 420],
+    [0xffb860, 0.26, 0.16, 470],
+    [0xd8ff4a, 0.16, 0.2, 500],
+    [0x8affd8, 0, 0.18],
+  ] as [number, number, number, number?][]
+).map(([rays, shine, contrast, sun]) => ({ rays, shine, contrast, sun }));
+
+/** Towards the sun or moon, from anywhere in the world. */
+export function sunOf({ sun }: Air): [number, number, number] {
+  if (sun === undefined) return [0.881, 0.324, 0.345];
+  const down = (sun / 1024) * Math.PI;
+  return [
+    0.947 * Math.sin(down),
+    0.32 * Math.sin(down),
+    Math.cos(down),
+  ];
+}
+
 export const scenes: Scene[] = places.map((place, i) => ({
   ...place,
   ...styles[i],
+  air: airs[i],
 }));

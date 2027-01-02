@@ -3,8 +3,9 @@ import { PLANET_RADIUS } from "./config";
 import type { DustParticleSystem } from "./dustParticleSystem";
 import { createPlanetSurface, createSkyDome, type PalmField } from "./environment";
 import type { Car } from "./car";
+import type { Cinema } from "./cinema";
 import { Wear } from "./outfit";
-import { scenes } from "./scenes";
+import { scenes, sunOf } from "./scenes";
 import { paintSky, skySize, surface } from "./sky";
 import type { Tree } from "./trees";
 import type { Scenery } from "./visuals";
@@ -26,7 +27,19 @@ export type Palette = Tones & {
   tree: Tree;
   wear: Wear;
   rule: Rule;
+  /** Tints of the film, and the light in the haze. */
+  low: THREE.Color;
+  high: THREE.Color;
+  rays: THREE.Color;
+  contrast: number;
+  sun: THREE.Vector3;
 };
+
+/** The colour alone, as strong in every place. */
+function tint(color: THREE.Color, strength: number) {
+  const light = color.r * 0.3 + color.g * 0.59 + color.b * 0.11 + 0.02;
+  return color.clone().multiplyScalar(1 / light).lerp(new THREE.Color(1, 1, 1), 1 - strength);
+}
 
 function paletteOf(index: number): Palette {
   const scene = scenes[index];
@@ -35,9 +48,22 @@ function paletteOf(index: number): Palette {
   ) as Tones;
   // Where nothing grows, plants fade into the ground before they are hidden.
   if (!scene.plants) colors.plants.copy(colors.ground);
-  const { ambient, palm, tree, rule } = scene;
+  const { ambient, palm, tree, rule, air } = scene;
   const wear = new Wear(scene.outfit);
-  return { ...colors, ambient, palm, tree, wear, rule, bare: !scene.plants };
+  return {
+    ...colors,
+    ambient,
+    palm,
+    tree,
+    wear,
+    rule,
+    bare: !scene.plants,
+    low: tint(colors.fog, 1).multiplyScalar(0.016),
+    high: tint(colors.rim, 0.1),
+    rays: new THREE.Color(air.rays).multiplyScalar(air.shine),
+    contrast: air.contrast,
+    sun: new THREE.Vector3(...sunOf(air)),
+  };
 }
 
 function skyTexture(image: HTMLCanvasElement | OffscreenCanvas) {
@@ -116,6 +142,7 @@ export class Backdrop {
       dust: DustParticleSystem;
       car: Car;
       fx: WorldFx;
+      cinema: Cinema;
     },
     start: number,
     /** Phones get a smaller sky and fewer details in the portal. */
@@ -339,6 +366,10 @@ export class Backdrop {
     this.mixed.ambient = THREE.MathUtils.lerp(from.ambient, to.ambient, t);
     this.mixed.palm = THREE.MathUtils.lerp(from.palm, to.palm, t);
     this.mixed.wear.lerp(from.wear, to.wear, t);
+    for (const tone of ["low", "high", "rays"] as const)
+      this.mixed[tone].lerpColors(from[tone], to[tone], t);
+    this.mixed.contrast = THREE.MathUtils.lerp(from.contrast, to.contrast, t);
+    this.mixed.sun.lerpVectors(from.sun, to.sun, t).normalize();
     this.mixed.bare = t < 1 ? from.bare && to.bare : to.bare;
     this.mixed.tree = t < 0.5 ? from.tree : to.tree;
     // The car already drives by the new rule.
@@ -364,6 +395,12 @@ export class Backdrop {
     parts.car.dress(colors.wear);
     parts.fx.show(colors.rule);
     parts.dust.points.material.uniforms.uColor.value.copy(colors.dust);
+    const { film, rays, sun } = parts.cinema;
+    film.low.copy(colors.low);
+    film.high.copy(colors.high);
+    film.contrast = colors.contrast;
+    rays.copy(colors.rays);
+    sun.copy(colors.sun);
   }
 
   private layer({ dome }: View, order: number, opacity: number) {

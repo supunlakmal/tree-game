@@ -1,6 +1,5 @@
 import * as THREE from "three";
 import { soften } from "./softlight";
-import { ShaderPass } from "three/addons/postprocessing/ShaderPass.js";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import type { Palette } from "./backdrop";
 import type { Car } from "./car";
@@ -296,56 +295,4 @@ export class Scenery extends THREE.Group {
     }
     this.skidding = slipping;
   }
-}
-
-/** Speed blur, colour and film grain, as a real camera would record it. */
-export function createLens(samples: number) {
-  return new ShaderPass({
-    name: "Lens",
-    uniforms: {
-      tDiffuse: { value: null },
-      uBlur: { value: 0 },
-      uSplit: { value: 0 },
-      uTime: { value: 0 },
-    },
-    vertexShader: `
-      varying vec2 vUv;
-      void main() {
-        vUv = uv;
-        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-      }
-    `,
-    fragmentShader: `
-      uniform sampler2D tDiffuse;
-      uniform float uBlur;
-      uniform float uSplit;
-      uniform float uTime;
-      varying vec2 vUv;
-      float noise(vec2 p) {
-        return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453);
-      }
-      void main() {
-        vec2 away = vUv - vec2(0.5, 0.56);
-        // The car and the road ahead stay sharp; only the edges streak.
-        float edge = smoothstep(0.2, 0.72, length(away));
-        float grain = noise(gl_FragCoord.xy + fract(uTime) * 61.0);
-        vec3 color = vec3(0.0);
-        if (uBlur * edge > 0.002) {
-          for (int i = 0; i < ${samples}; i++) {
-            float t = (float(i) + grain) / float(${samples});
-            color += texture2D(tDiffuse, vUv - away * uBlur * edge * t).rgb;
-          }
-          color /= float(${samples});
-        } else color = texture2D(tDiffuse, vUv).rgb;
-        if (uSplit > 0.001) {
-          color.r = texture2D(tDiffuse, vUv - away * uSplit).r;
-          color.b = texture2D(tDiffuse, vUv + away * uSplit).b;
-        }
-        float light = dot(color, vec3(0.2126, 0.7152, 0.0722));
-        color = max(vec3(0.0), mix(vec3(light), color, 1.1));
-        color *= 1.0 + (grain - 0.5) * 0.07;
-        gl_FragColor = vec4(color, 1.0);
-      }
-    `,
-  });
 }

@@ -2,22 +2,21 @@ import type { Hud, Profile } from "./arcade";
 import { STEP, Simulation, controls } from "./simulation";
 
 import * as THREE from "three";
-import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
-import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
-import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
 
 import { DriveAudio } from "./DriveAudio";
 import { CAMERA_FOV, PLANET_RADIUS } from "./config";
 import { DustParticleSystem } from "./dustParticleSystem";
 import { Backdrop } from "./backdrop";
+import { Cinema } from "./cinema";
 import { Portal, PortalPass } from "./portal";
 import { scenes } from "./scenes";
 import type { Side } from "./trip";
 import { PowerEffects, PowerUps } from "./powerups";
-import { Sharpness } from "./sharpness";
-import { Scenery, createLens } from "./visuals";
+import { MOTION, Quality, SHADE, type Graphics } from "./quality";
+import { Scenery } from "./visuals";
 
-const SHARPNESS = "palmageddon-sharpness";
+/** Strength of the glow around lights. */
+const GLOW = 0.3;
 
 export interface GameEngineOptions {
   container: HTMLDivElement;
@@ -40,10 +39,8 @@ export class GameEngine {
   private readonly renderer = new THREE.WebGLRenderer({
     powerPreference: "high-performance",
   });
-  private composer!: EffectComposer;
+  private cinema!: Cinema;
   private view!: PortalPass;
-  private bloom!: UnrealBloomPass;
-  private lens!: ReturnType<typeof createLens>;
   private scenery!: Scenery;
   private powerUps!: PowerUps;
   private effects!: PowerEffects;
@@ -56,9 +53,7 @@ export class GameEngine {
     .matches;
   // Phones start lighter and may still step down further.
   private readonly phone = window.matchMedia("(pointer: coarse)").matches;
-  private readonly sharpness = new Sharpness(
-    Number(localStorage.getItem(SHARPNESS)) || (this.phone ? 0.85 : 1),
-  );
+  private readonly quality = new Quality(this.phone);
   /** Counts up between changes, as loading and portals are not normal driving. */
   private calm = -2;
   /** Two slow portals and the rest of the run fades from place to place. */
@@ -178,8 +173,8 @@ export class GameEngine {
     this.backdrop.dispose();
     this.portals.forEach((portal) => portal.dispose());
     this.sim.fx.dispose();
-    this.composer.passes.forEach((pass) => pass.dispose());
-    this.composer.dispose();
+    this.view.dispose();
+    this.cinema.dispose();
     this.renderer.dispose();
     // Instant retries would otherwise pile up live WebGL contexts.
     this.renderer.forceContextLoss();
@@ -222,17 +217,6 @@ export class GameEngine {
       process.env.NODE_ENV !== "production";
     this.renderer.domElement.style.width = "100%";
     this.renderer.domElement.style.height = "100%";
-    // Render in high dynamic range so only real light sources bloom.
-    this.composer = new EffectComposer(
-      this.renderer,
-      new THREE.WebGLRenderTarget(1, 1, {
-        type: THREE.HalfFloatType,
-        samples: 2,
-        // Nothing reads the depth later.
-        resolveDepthBuffer: false,
-      }),
-    );
-    this.bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.5, 0.55, 1);
     this.view = new PortalPass(
       this.scene,
       this.camera,
@@ -243,17 +227,18 @@ export class GameEngine {
           side === undefined ? undefined : this.sim.trip.doors[side].place,
         ),
     );
-    this.composer.addPass(this.view);
-    this.composer.addPass(this.bloom);
-    this.lens = createLens(this.phone ? 4 : 6);
-    this.composer.addPass(this.lens);
-    this.composer.addPass(new OutputPass());
+    this.cinema = new Cinema(
+      this.renderer,
+      this.view,
+      this.camera,
+      this.sim.planet,
+      this.car,
+      this.phone,
+    );
     this.updateRendererSize();
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.renderer.setClearColor(0x000000);
-    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.2;
 
     container.appendChild(this.renderer.domElement);
 
@@ -280,10 +265,13 @@ export class GameEngine {
 
   /** Drops effects that are too heavy at the current sharpness. */
   private trim() {
-    const { level } = this.sharpness;
-    // Bloom goes first and stays off for the run, then shadows.
-    if (level < 0.8) this.bloom.enabled = false;
-    this.lens.enabled = level >= 0.7;
+    const { effects, sharpness } = this.quality;
+    const { level } = sharpness;
+    const { use } = this.cinema;
+    use.shade = use.shafts = effects >= SHADE;
+    use.motion = effects >= MOTION && !this.reduce;
+    // The glow goes before the shadows.
+    use.glow = level >= 0.8;
     // Switching shadow maps off would rebuild every shader. This only stops
     // drawing them and makes them clear.
     this.renderer.shadowMap.autoUpdate = level >= 0.7;
@@ -302,14 +290,24 @@ export class GameEngine {
       this.portalTime = this.portalFrames = 0;
     }
     this.calm += Math.min(frame, 0.25);
-    if (this.calm < 0) return this.sharpness.reset();
-    if (!this.sharpness.add(frame)) return;
+    if (this.calm < 0) return this.quality.reset();
+    const change = this.quality.add(frame);
+    if (!change) return;
     this.calm = -1;
     this.trim();
-    this.updateRendererSize();
-    try {
-      localStorage.setItem(SHARPNESS, this.sharpness.level.toFixed(2));
-    } catch {}
+    if (change === "sharpness") this.updateRendererSize();
+  }
+
+  /** The player picked another setting while the game was paused. */
+  setGraphics(choice: Graphics) {
+    const { sharpness } = this.quality;
+    this.quality.pick(choice);
+    if (choice === "high" && sharpness.level < 1) {
+      sharpness.level = 1;
+      this.updateRendererSize();
+    }
+    this.trim();
+    this.calm = -1;
   }
 
   private updateRendererSize() {
@@ -323,17 +321,14 @@ export class GameEngine {
       this.phone ? 1.35 : 1.6,
       Math.sqrt(2200000 / (width * height)),
     );
-    this.renderer.setPixelRatio(ratio * this.sharpness.level);
+    const sharp = ratio * this.quality.sharpness.level;
+    this.renderer.setPixelRatio(sharp);
     this.camera.aspect = width / Math.max(height, 1);
     this.baseFov = this.camera.aspect < 0.72 ? 77 : CAMERA_FOV;
     this.camera.fov = this.baseFov;
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(width, height, false);
-    this.composer.setPixelRatio(ratio * this.sharpness.level);
-    this.composer.setSize(width, height);
-    // Bloom is soft, so half resolution looks the same and costs far less.
-    const scale = (ratio * this.sharpness.level) / 2;
-    this.bloom.setSize(width * scale, height * scale);
+    this.cinema.setSize(Math.floor(width * sharp), Math.floor(height * sharp));
   }
 
   private initializeWorld() {
@@ -375,7 +370,7 @@ export class GameEngine {
       this.scene,
       this.renderer,
       rim,
-      { planet, palms, scenery: this.scenery, dust: this.dustSystem, car: this.car, fx: this.sim.fx },
+      { planet, palms, scenery: this.scenery, dust: this.dustSystem, car: this.car, fx: this.sim.fx, cinema: this.cinema },
       start,
       this.phone,
     );
@@ -401,7 +396,7 @@ export class GameEngine {
     // Before the first drawing, or the colours of the trees would reach the
     // GPU too late and the trees would stay black without shadows.
     this.placePalms();
-    this.view.warm(this.renderer, this.composer.renderTarget1);
+    this.view.warm(this.renderer, this.cinema.target);
     this.trim();
   }
 
@@ -498,7 +493,7 @@ export class GameEngine {
     fog.far = 460 - 250 * storm;
     this.animateCamera(frame);
     this.updatePortals(frame);
-    this.composer.render(frame);
+    this.cinema.render(frame);
     // The car eases from the camera position, so the shake must not stick.
     this.camera.position.copy(this.steady);
     this.camera.quaternion.copy(this.steadyTurn);
@@ -556,16 +551,18 @@ export class GameEngine {
       this.camera.updateProjectionMatrix();
     }
     this.pulse *= Math.exp(-4 * frame);
-    this.bloom.strength = 0.5 + this.pulse * 0.6;
+    this.cinema.glow = GLOW * (1 + this.pulse * 1.2);
     const ease = 1 - Math.exp(-5 * frame);
     this.bank += (this.car.steering * this.car.speed * 1.5 - this.bank) * ease;
     this.camera.rotateZ(this.bank);
-    const { uBlur, uSplit, uTime } = this.lens.uniforms;
+    const { cinema } = this;
+    // Real motion blur does most of it where the device can.
+    const streaks =
+      this.quality.sharpness.level < 0.7 ? 0 : cinema.use.motion ? 0.35 : 1;
     const blur = Math.max(0, pace - 0.55) * 0.16 + (this.car.boost ? 0.07 : 0);
-    uBlur.value += (blur - uBlur.value) * ease;
+    cinema.blur += (blur * streaks - cinema.blur) * ease;
     this.split *= Math.exp(-5 * frame);
-    uSplit.value = this.split;
-    uTime.value += frame;
+    cinema.split = this.split;
     this.shake *= Math.exp(-7 * frame);
     if (this.shake < 0.02) return;
     this.camera.translateX((Math.random() - 0.5) * this.shake);
