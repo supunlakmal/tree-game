@@ -1441,12 +1441,17 @@ button:disabled .preview {
   .cleared {
     top: calc(max(18px, env(safe-area-inset-top)) + 200px);
   }
+  /* Below the car, without the hint. */
   .doors {
-    top: 52%;
-    gap: 12vw;
+    top: 73%;
+    gap: 6vw;
   }
   .doors div {
     width: 40vw;
+    font-size: 0;
+  }
+  .doors small {
+    font-size: 11px;
   }
   .doors b {
     font-size: 14px;
@@ -1454,7 +1459,7 @@ button:disabled .preview {
 }
 @media (max-height: 540px) and (orientation: landscape) {
   .cleared {
-    top: 116px;
+    top: 122px;
     gap: 2px;
   }
   .cleared .stars svg {
@@ -1462,7 +1467,18 @@ button:disabled .preview {
     height: 24px;
   }
   .doors {
-    top: 56%;
+    top: 60%;
+    gap: 20vw;
+  }
+  .doors div {
+    width: 21vw;
+    font-size: 0;
+  }
+  .doors small {
+    font-size: 11px;
+  }
+  .doors b {
+    font-size: 14px;
   }
 }
 

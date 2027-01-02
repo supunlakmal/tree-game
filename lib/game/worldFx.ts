@@ -55,9 +55,9 @@ const painters: Record<Spot, (c: CanvasRenderingContext2D) => void> = {
     pool(c, [
       [0, "#1c1710"],
       [0.6, "#2b2416"],
-      [0.86, "#4f5a2a"],
-      [0.94, "#9fb04a"],
-      [1, "#9fb04a00"],
+      [0.82, "#5d6a2c"],
+      [0.92, "#d6ee62"],
+      [1, "#d6ee6200"],
     ]);
     c.fillStyle = "#8a9a4466";
     for (const [x, y, r] of [
@@ -74,8 +74,8 @@ const painters: Record<Spot, (c: CanvasRenderingContext2D) => void> = {
   bounce: (c) => {
     pool(c, [
       [0, "#ffffff"],
-      [0.3, "#ffb3dc"],
-      [0.9, "#ff5fae"],
+      [0.3, "#ff8ccb"],
+      [0.88, "#f0187f"],
       [0.97, "#ffffff"],
       [1, "#ffffff00"],
     ]);
@@ -141,7 +141,7 @@ export class WorldFx extends THREE.Group {
     if (!spot) return;
     this.mesh.material.map = this.maps[spot];
     this.mesh.material.color.setScalar(
-      spot === "mud" ? 0.8 : spot === "bounce" ? 1.1 : 1.7,
+      spot === "mud" ? 1.2 : spot === "bounce" ? 1.1 : 1.7,
     );
   }
 

@@ -3,6 +3,8 @@ const PERIOD = 1.5;
 const SLOW = 44;
 const STEADY = 57;
 const LOWEST = 0.55;
+/** Seconds. No picture of ours takes this long. */
+const STALL = 0.25;
 
 /**
  * Finds a sharpness the device can keep up with. Every change rebuilds the
@@ -27,6 +29,11 @@ export class Sharpness {
 
   /** Counts one frame. True when the level has changed. */
   add(frame: number) {
+    // The whole computer was busy. A softer picture would not have helped.
+    if (frame > STALL) {
+      this.reset();
+      return false;
+    }
     this.time += frame;
     this.frames++;
     if (this.time < PERIOD) return false;

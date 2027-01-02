@@ -28,3 +28,8 @@ test("it stays within its limits", () => {
   run(sharpness, 10, 60);
   assert.equal(sharpness.level, 0.55);
 });
+test("a computer that hangs for a while does not blur the rest", () => {
+  const sharpness = new Sharpness(1);
+  assert.equal(run(sharpness, 2, 12), 0);
+  assert.equal(sharpness.level, 1);
+});

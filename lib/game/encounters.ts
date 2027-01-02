@@ -39,16 +39,17 @@ function mine() {
   const glow = new THREE.MeshBasicMaterial({
     color: new THREE.Color(2.6, 0.3, 0.12),
   });
-  const ball = new THREE.Mesh(new THREE.IcosahedronGeometry(4.2, 1), glow);
-  const spikes = new THREE.Mesh(
-    new THREE.OctahedronGeometry(7, 0),
-    new THREE.MeshStandardMaterial({
-      color: 0x14161b,
-      metalness: 0.7,
-      roughness: 0.4,
-    }),
-  );
-  group.add(ball, spikes);
+  const dark = new THREE.MeshStandardMaterial({
+    color: 0x14161b,
+    metalness: 0.7,
+    roughness: 0.4,
+  });
+  group.add(new THREE.Mesh(new THREE.IcosahedronGeometry(4.4, 1), glow));
+  for (const axis of ["x", "y", "z"] as const) {
+    const spike = new THREE.Mesh(new THREE.OctahedronGeometry(1.9, 0), dark);
+    spike.scale[axis] = 4.2;
+    group.add(spike);
+  }
   return group;
 }
 
