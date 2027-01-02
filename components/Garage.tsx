@@ -12,6 +12,12 @@ import {
   type Item,
   type Profile,
 } from "@/lib/game/arcade";
+import {
+  graphics as choices,
+  loadGraphics,
+  saveGraphics,
+  type Graphics,
+} from "@/lib/game/quality";
 import { missionState, today, type MissionState } from "@/lib/game/missions";
 import { scenes } from "@/lib/game/scenes";
 import { ruleHints, worldHints } from "@/lib/game/worldRules";
@@ -55,6 +61,7 @@ export default function Garage({ name }: { name: string }) {
   const ref = useRef<HTMLDialogElement>(null);
   const [driver, setDriver] = useState(defaultProfile);
   const [note, setNote] = useState("");
+  const [graphics, setGraphics] = useState<Graphics>("auto");
   const [open, setOpen] = useState(false);
   // Set on opening, because the page itself is built ahead of time.
   const [missions, setMissions] = useState<MissionState | null>(null);
@@ -83,6 +90,7 @@ export default function Garage({ name }: { name: string }) {
         onClick={() => {
           const saved = profile(name);
           setNote("");
+          setGraphics(loadGraphics());
           setDriver(saved);
           setMissions(missionState(saved.missions, today()));
           setOpen(true);
@@ -208,6 +216,22 @@ export default function Garage({ name }: { name: string }) {
           />{" "}
           Race my best ghost
         </label>
+        <small>Graphics · Auto fits your device</small>
+        <div className="choices">
+          {choices.map((choice) => (
+            <button
+              type="button"
+              key={choice}
+              aria-pressed={graphics === choice}
+              onClick={() => {
+                setGraphics(choice);
+                saveGraphics(choice);
+              }}
+            >
+              {choice[0].toUpperCase() + choice.slice(1)}
+            </button>
+          ))}
+        </div>
         <p>
           {name
             ? note || "Every finished run earns coins."

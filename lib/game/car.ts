@@ -395,5 +395,47 @@ export class Car extends THREE.Object3D {
     beam.target.position.set(60, 0, -5);
     this.add(beam, beam.target);
     this.lights.push(beam);
+    if (!shown) return;
+    // The same light seen in the haze. Faint, so it never hides the road.
+    for (const side of [-1, 1]) {
+      const haze = new THREE.Mesh(
+        new THREE.CylinderGeometry(8, 0.9, 78, 24, 1, true)
+          .translate(0, 39, 0)
+          .rotateZ(-Math.PI / 2 - 0.045),
+        new THREE.ShaderMaterial({
+          transparent: true,
+          depthWrite: false,
+          side: THREE.DoubleSide,
+          blending: THREE.AdditiveBlending,
+          vertexShader: `
+            varying vec3 vSide;
+            varying vec3 vSeen;
+            varying float vAlong;
+            void main() {
+              vec4 seen = modelViewMatrix * vec4(position, 1.0);
+              vSide = normalMatrix * normal;
+              vSeen = -seen.xyz;
+              vAlong = position.x / 78.0;
+              gl_Position = projectionMatrix * seen;
+            }
+          `,
+          fragmentShader: `
+            varying vec3 vSide;
+            varying vec3 vSeen;
+            varying float vAlong;
+            void main() {
+              // Thick in the middle and gone at the rim, like a real beam.
+              float thick = abs(dot(normalize(vSide), normalize(vSeen)));
+              float fade = pow(1.0 - clamp(vAlong, 0.0, 1.0), 1.6) * smoothstep(0.0, 0.06, vAlong);
+              gl_FragColor = vec4(vec3(1.0, 0.9, 0.74) * 0.085 * pow(thick, 1.5) * fade, 1.0);
+            }
+          `,
+        }),
+      );
+      haze.position.set(11.6, 3.3 * side, 0.3);
+      haze.rotation.z = 0.03 * side;
+      haze.renderOrder = 2;
+      this.add(haze);
+    }
   }
 }

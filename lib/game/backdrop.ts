@@ -1,6 +1,9 @@
 import * as THREE from "three";
 import { PLANET_RADIUS } from "./config";
+import type { AirParticles, Drift } from "./air";
 import type { DustParticleSystem } from "./dustParticleSystem";
+import type { Mirror } from "./mirror";
+import { SoilMaker } from "./soil";
 import { createPlanetSurface, createSkyDome, type PalmField } from "./environment";
 import type { Car } from "./car";
 import type { Cinema } from "./cinema";
@@ -33,6 +36,8 @@ export type Palette = Tones & {
   rays: THREE.Color;
   contrast: number;
   sun: THREE.Vector3;
+  wet: number;
+  drift?: Drift;
 };
 
 /** The colour alone, as strong in every place. */
@@ -62,6 +67,8 @@ function paletteOf(index: number): Palette {
     high: tint(colors.rim, 0.1),
     rays: new THREE.Color(air.rays).multiplyScalar(air.shine),
     contrast: air.contrast,
+    wet: air.wet,
+    drift: air.drift,
     sun: new THREE.Vector3(...sunOf(air)),
   };
 }
@@ -94,6 +101,7 @@ interface View {
   colors: Palette;
   dome: ReturnType<typeof createSkyDome>;
   light: THREE.WebGLRenderTarget;
+  soil: THREE.WebGLRenderTarget;
 }
 interface Pending {
   index: number;
@@ -114,7 +122,10 @@ interface Pending {
  */
 export class Backdrop {
   private readonly pmrem: THREE.PMREMGenerator;
-  private readonly ground: ReturnType<typeof createPlanetSurface>;
+  private readonly soils: SoilMaker;
+  /** How wet the ground around the car is, for the mirror. */
+  wet = 0;
+  readonly ground: ReturnType<typeof createPlanetSurface>;
   private readonly sky: THREE.HemisphereLight;
   private readonly mixed: Palette;
   private view: View;
@@ -143,6 +154,8 @@ export class Backdrop {
       car: Car;
       fx: WorldFx;
       cinema: Cinema;
+      mirror: Mirror;
+      air: AirParticles;
     },
     start: number,
     /** Phones get a smaller sky and fewer details in the portal. */
@@ -150,8 +163,7 @@ export class Backdrop {
   ) {
     this.pmrem = new THREE.PMREMGenerator(renderer);
     this.mixed = paletteOf(start);
-    this.ground = createPlanetSurface(scenes[start].ground);
-    parts.planet.add(this.ground);
+    this.soils = new SoilMaker(renderer, light ? 512 : 1024);
     this.sky = new THREE.HemisphereLight(0x9db9ff);
     this.sky.position.set(0, 0, 1);
     scene.add(this.sky);
@@ -172,6 +184,12 @@ export class Backdrop {
     const { canvas, ctx } = surface(...skySize(light));
     for (const _ of paintSky(ctx, start, light)) void _;
     this.view = this.build(start, skyTexture(canvas));
+    this.ground = createPlanetSurface(
+      scenes[start].ground,
+      this.view.soil.texture,
+      parts.mirror.uniforms,
+    );
+    parts.planet.add(this.ground);
     if (this.worker)
       for (let i = 0; i < 2; i++) {
         const sky = skyTexture(canvas);
@@ -183,6 +201,7 @@ export class Backdrop {
     scene.environment = this.view.light.texture;
     scene.environmentIntensity = GLOW;
     this.apply(this.view.colors);
+    this.wet = this.view.colors.wet;
   }
 
   /** Whether a place can be shown behind a portal. */
@@ -290,12 +309,18 @@ export class Backdrop {
   }
 
   private build(index: number, map: THREE.Texture): View {
-    const dome = createSkyDome(map, scenes[index].moon);
+    const { moon, air } = scenes[index];
+    const colors = paletteOf(index);
+    const halo = colors.rays.clone().multiplyScalar(moon ? 1.2 : 2);
+    const dome = createSkyDome(map, moon, colors.sun, halo);
     const surroundings = new THREE.Scene();
     surroundings.add(dome);
+    dome.userData.gain.value = 0.9;
     const light = this.pmrem.fromScene(surroundings, 0, 1, PLANET_RADIUS * 6);
+    dome.userData.gain.value = 0;
     surroundings.remove(dome);
-    return { index, dome, light, colors: paletteOf(index) };
+    const soil = this.soils.make(air.soil, air.wet);
+    return { index, dome, light, colors, soil };
   }
 
   /**
@@ -311,6 +336,13 @@ export class Backdrop {
       for (const { dome } of this.ready.values()) dome.visible = false;
     if (this.light) this.parts.scenery.visible = view === this.view;
     this.apply(view.colors);
+    this.tread(view);
+  }
+
+  /** Puts the pattern of a place on the ground. */
+  private tread({ soil }: View) {
+    this.ground.material.bumpMap = soil.texture;
+    this.ground.material.roughnessMap = soil.texture;
   }
 
   /** The car is through a portal, or fades into the place. */
@@ -348,6 +380,8 @@ export class Backdrop {
     this.scene.remove(this.view.dome);
     this.free(this.view);
     this.view = view;
+    this.tread(view);
+    this.wet = view.colors.wet;
     this.next = undefined;
     this.layer(view, 0, 1);
     this.scene.environment = view.light.texture;
@@ -377,7 +411,11 @@ export class Backdrop {
     this.layer(next, 0, t);
     // Reflections cannot be mixed, so they dim, swap and come back.
     this.scene.environmentIntensity = GLOW * (0.25 + 0.75 * Math.abs(1 - 2 * t));
-    if (t >= 0.5) this.scene.environment = next.light.texture;
+    if (t >= 0.5) {
+      this.scene.environment = next.light.texture;
+      this.tread(next);
+    }
+    this.mixed.drift = t < 0.5 ? from.drift : to.drift;
     this.apply(this.mixed);
     if (this.fade === 1) this.settle(next);
   }
@@ -401,6 +439,7 @@ export class Backdrop {
     film.contrast = colors.contrast;
     rays.copy(colors.rays);
     sun.copy(colors.sun);
+    parts.air.fill(colors.drift);
   }
 
   private layer({ dome }: View, order: number, opacity: number) {
@@ -415,7 +454,8 @@ export class Backdrop {
     }
   }
 
-  private free({ dome, light }: View) {
+  private free({ dome, light, soil }: View) {
+    soil.dispose();
     dome.traverse((object) => {
       if (!(object instanceof THREE.Mesh)) return;
       object.geometry.dispose();
@@ -452,6 +492,7 @@ export class Backdrop {
     this.spare.forEach((sky) => sky.dispose());
     this.kept.forEach((material) => material.dispose());
     this.pmrem.dispose();
+    this.soils.dispose();
     this.worker?.terminate();
   }
 }

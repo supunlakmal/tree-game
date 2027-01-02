@@ -1,9 +1,16 @@
 import { useEffect, useState } from "react";
 import { STAR_CHAIN, type Hud } from "@/lib/game/arcade";
 import type { MissionState } from "@/lib/game/missions";
+import type { Graphics } from "@/lib/game/quality";
 import { scenes } from "@/lib/game/scenes";
 import { Missions } from "./Missions";
 import { Stars } from "./Stars";
+
+const graphicsNames: Record<Graphics, string> = {
+  auto: "Auto",
+  high: "High",
+  low: "Low",
+};
 
 function CountUp({ value }: { value: number }) {
   const [shown, setShown] = useState(0);
@@ -34,6 +41,8 @@ interface RaceResultsProps {
   copied: boolean;
   music: boolean;
   onMusic: () => void;
+  graphics: Graphics;
+  onGraphics: () => void;
   onReplay: () => void;
   onShare: () => void;
 }
@@ -53,6 +62,8 @@ export function RaceResults({
   copied,
   music,
   onMusic,
+  graphics,
+  onGraphics,
   onReplay,
   onShare,
 }: RaceResultsProps) {
@@ -138,6 +149,9 @@ export function RaceResults({
           </div>
           <button className="secondary" aria-pressed={music} onClick={onMusic}>
             Music: {music ? "On" : "Off"}
+          </button>
+          <button className="secondary" onClick={onGraphics}>
+            Graphics: {graphicsNames[graphics]}
           </button>
         </>
       )}

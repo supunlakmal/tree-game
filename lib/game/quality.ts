@@ -50,7 +50,10 @@ export class Quality {
   private time = 0;
   private frames = 0;
   private slow = 0;
+  private steady = 0;
   private recent: number[] = [];
+  /** How often each level was too slow in this run. */
+  private readonly failed = [0, 0, 0, 0, 0];
   /** The shortest time between pictures this screen can do. */
   private best = Infinity;
 
@@ -96,7 +99,16 @@ export class Quality {
   add(frame: number): "effects" | "sharpness" | undefined {
     if (this.choice === "high") return;
     if (!this.effects) {
-      if (!this.sharpness.add(frame)) return;
+      if (!this.sharpness.add(frame)) {
+        if (this.phone || this.sharpness.level < 1 || frame > STALL) return;
+        this.time += frame;
+        this.frames++;
+        if (this.time < PERIOD) return;
+        const fine = this.time / this.frames < 1 / 57;
+        this.time = this.frames = 0;
+        if (!fine) this.steady = 0;
+        return fine ? this.recover() : undefined;
+      }
       write(SHARPNESS, this.sharpness.level.toFixed(2));
       return "sharpness";
     }
@@ -116,11 +128,24 @@ export class Quality {
     if (this.time < PERIOD) return;
     const average = this.time / this.frames;
     this.time = this.frames = 0;
-    this.slow = average > this.best * 1.14 ? this.slow + 1 : 0;
-    if (this.slow < 2) return;
-    this.slow = 0;
-    this.effects--;
+    const late = average > this.best * 1.14;
+    this.slow = late ? this.slow + 1 : 0;
+    if (this.slow < 3) return late ? undefined : this.recover();
+    this.slow = this.steady = 0;
+    this.failed[this.effects]++;
+    return this.step(-1);
+  }
+
+  /** The computer may only have been busy, so each level gets a second try. */
+  private recover() {
+    if (++this.steady < 8 || this.effects === FULL) return;
+    this.steady = 0;
+    if (this.failed[this.effects + 1] < 2) return this.step(1);
+  }
+
+  private step(by: number) {
+    this.effects += by;
     write(EFFECTS, this.effects + "/" + this.day);
-    return "effects";
+    return "effects" as const;
   }
 }

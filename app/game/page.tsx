@@ -19,6 +19,12 @@ import {
   type Profile,
 } from "@/lib/game/arcade";
 import type { GameEngineOptions } from "@/lib/game/GameEngine";
+import {
+  graphics as choices,
+  loadGraphics,
+  saveGraphics,
+  type Graphics,
+} from "@/lib/game/quality";
 import { today, type MissionState } from "@/lib/game/missions";
 import { newSeed } from "@/lib/game/trip";
 import { settleRun } from "@/lib/game/progress";
@@ -72,6 +78,7 @@ export default function Game() {
   const [target, setTarget] = useState("");
   const [missions, setMissions] = useState<MissionState | null>(null);
   const [music, setMusic] = useState(true);
+  const [graphics, setGraphics] = useState<Graphics>("auto");
   const [canLeave, setCanLeave] = useState(false);
   const [copied, setCopied] = useState(false);
   const recording = useRef<number[]>([]);
@@ -101,6 +108,7 @@ export default function Game() {
     });
     setMusic(localStorage.getItem("night-drive-music") !== "false");
     setMuted(localStorage.getItem("night-drive-muted") === "true");
+    setGraphics(loadGraphics());
     // Signing out of an account without an email would lose it for good.
     void accountEmail().then((email) =>
       setCanLeave(!isOnline(player) || !!email),
@@ -242,6 +250,12 @@ export default function Game() {
     setMusic(!music);
     localStorage.setItem("night-drive-music", String(!music));
   };
+  const nextGraphics = () => {
+    const next = choices[(choices.indexOf(graphics) + 1) % choices.length];
+    engine.current?.setGraphics(next);
+    setGraphics(next);
+    saveGraphics(next);
+  };
   const watchReplay = () => {
     if (!options) return;
     setHud(null);
@@ -307,6 +321,8 @@ export default function Game() {
                 copied={copied}
                 music={music}
                 onMusic={toggleMusic}
+                graphics={graphics}
+                onGraphics={nextGraphics}
                 onReplay={watchReplay}
                 onShare={share}
               />

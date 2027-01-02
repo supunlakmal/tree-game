@@ -6,13 +6,16 @@ import * as THREE from "three";
 import { DriveAudio } from "./DriveAudio";
 import { CAMERA_FOV, PLANET_RADIUS } from "./config";
 import { DustParticleSystem } from "./dustParticleSystem";
+import { AirParticles } from "./air";
 import { Backdrop } from "./backdrop";
 import { Cinema } from "./cinema";
+import { TreeShade } from "./environment";
+import { Mirror } from "./mirror";
 import { Portal, PortalPass } from "./portal";
 import { scenes } from "./scenes";
 import type { Side } from "./trip";
 import { PowerEffects, PowerUps } from "./powerups";
-import { MOTION, Quality, SHADE, type Graphics } from "./quality";
+import { MIRROR, MOTION, Quality, SHADE, type Graphics } from "./quality";
 import { Scenery } from "./visuals";
 
 /** Strength of the glow around lights. */
@@ -41,6 +44,9 @@ export class GameEngine {
   });
   private cinema!: Cinema;
   private view!: PortalPass;
+  private readonly mirror = new Mirror();
+  private air!: AirParticles;
+  private shade!: TreeShade;
   private scenery!: Scenery;
   private powerUps!: PowerUps;
   private effects!: PowerEffects;
@@ -175,6 +181,8 @@ export class GameEngine {
     this.sim.fx.dispose();
     this.view.dispose();
     this.cinema.dispose();
+    this.mirror.dispose();
+    this.air.dispose();
     this.renderer.dispose();
     // Instant retries would otherwise pile up live WebGL contexts.
     this.renderer.forceContextLoss();
@@ -261,6 +269,7 @@ export class GameEngine {
   private placePalms() {
     const { palms, planet, windTime } = this.sim;
     palms.draw(planet, windTime, this.car.angle, this.camera);
+    this.shade.update();
   }
 
   /** Drops effects that are too heavy at the current sharpness. */
@@ -329,6 +338,10 @@ export class GameEngine {
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(width, height, false);
     this.cinema.setSize(Math.floor(width * sharp), Math.floor(height * sharp));
+    this.mirror.setSize(
+      this.phone ? 1 : width * sharp,
+      this.phone ? 1 : height * sharp,
+    );
   }
 
   private initializeWorld() {
@@ -338,7 +351,7 @@ export class GameEngine {
     rim.position.set(290, 110, PLANET_RADIUS + 118);
     rim.target.position.set(0, 0, PLANET_RADIUS);
     rim.castShadow = true;
-    rim.shadow.mapSize.setScalar(this.phone ? 512 : 1024);
+    rim.shadow.mapSize.setScalar(this.phone ? 512 : 2048);
     Object.assign(rim.shadow.camera, {
       left: -155,
       right: 155,
@@ -349,6 +362,8 @@ export class GameEngine {
     });
     rim.shadow.camera.updateProjectionMatrix();
     rim.shadow.normalBias = 0.35;
+    // Wider edges, as a real sun or moon is not a single point.
+    rim.shadow.radius = this.phone ? 1.4 : 2.6;
     this.scene.add(rim.target);
     // Cool moonlight from behind keeps the back of the car readable.
     const moon = new THREE.DirectionalLight(0x9fb8ff, 0.4);
@@ -362,6 +377,10 @@ export class GameEngine {
     const start = this.sim.trip.place;
     this.scenery = new Scenery(world, palms.positions, this.phone);
     planet.add(this.scenery);
+    this.shade = new TreeShade(palms);
+    planet.add(this.shade);
+    this.air = new AirParticles(this.phone ? 260 : 800, this.reduce);
+    this.scene.add(this.air.points);
     this.powerUps = new PowerUps(this.encounters.tokens, this.reduce);
     planet.add(this.powerUps);
     this.effects = new PowerEffects(this.phone, this.reduce);
@@ -370,7 +389,7 @@ export class GameEngine {
       this.scene,
       this.renderer,
       rim,
-      { planet, palms, scenery: this.scenery, dust: this.dustSystem, car: this.car, fx: this.sim.fx, cinema: this.cinema },
+      { planet, palms, scenery: this.scenery, dust: this.dustSystem, car: this.car, fx: this.sim.fx, cinema: this.cinema, mirror: this.mirror, air: this.air },
       start,
       this.phone,
     );
@@ -493,11 +512,33 @@ export class GameEngine {
     fog.far = 460 - 250 * storm;
     this.animateCamera(frame);
     this.updatePortals(frame);
+    this.air.update(
+      frame,
+      this.sim.planet,
+      this.car.position,
+      this.renderer.domElement.height,
+    );
+    this.reflect(frame);
     this.cinema.render(frame);
     // The car eases from the camera position, so the shake must not stick.
     this.camera.position.copy(this.steady);
     this.camera.quaternion.copy(this.steadyTurn);
   };
+
+  /** Puddles and ice. Portals already draw the world twice, so not then. */
+  private reflect(frame: number) {
+    const { ground, wet } = this.backdrop;
+    this.mirror.render(
+      this.renderer,
+      this.scene,
+      this.camera,
+      [ground, this.scenery, this.shade, this.sim.fx, this.air.points],
+      this.quality.effects >= MIRROR &&
+        wet > 0 &&
+        !this.portals.some(({ open }) => open),
+      frame,
+    );
+  }
 
   private updatePortals(frame: number) {
     const { gate, trip } = this.sim;

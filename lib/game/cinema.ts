@@ -78,7 +78,7 @@ export class Cinema {
 
   private readonly glows = Array.from({ length: GLOWS }, () => buffer());
   private readonly shade = [0, 1].map(() => buffer(THREE.UnsignedByteType));
-  private readonly shafts = buffer(THREE.UnsignedByteType);
+  private readonly shafts = [0, 1].map(() => buffer(THREE.UnsignedByteType));
   private readonly quad = new FullScreenQuad();
   private readonly bright: THREE.ShaderMaterial;
   private readonly shrink: THREE.ShaderMaterial;
@@ -257,7 +257,7 @@ export class Cinema {
         tWorld: { value: this.target.texture },
         tGlow: { value: this.glows[0].texture },
         tShade: { value: this.shade[1].texture },
-        tShafts: { value: this.shafts.texture },
+        tShafts: { value: this.shafts[1].texture },
         uBack: { value: this.back },
         uGlow: { value: 0 },
         uShade: { value: 0 },
@@ -366,7 +366,7 @@ export class Cinema {
     this.view.setSize(width, height);
     this.glows.forEach((glow, i) => fit(glow, 4 << i));
     for (const shade of this.shade) fit(shade, this.phone ? 64 : 2);
-    fit(this.shafts, this.phone ? 64 : 4);
+    for (const shaft of this.shafts) fit(shaft, this.phone ? 64 : 4);
   }
 
   private draw(
@@ -462,12 +462,13 @@ export class Cinema {
     if (!seen) return 0;
     this.beams.uniforms.uSun.value.set(x, y);
     this.beams.uniforms.uAspect.value = camera.aspect;
-    this.draw(this.beams, this.shafts);
-    return seen;
+    this.draw(this.beams, this.shafts[0]);
+    this.draw(this.smooth, this.shafts[1], this.shafts[0]);
+    return seen * 0.75;
   }
 
   dispose() {
-    for (const target of [this.target, this.shafts, ...this.glows, ...this.shade])
+    for (const target of [this.target, ...this.shafts, ...this.glows, ...this.shade])
       target.dispose();
     this.target.depthTexture?.dispose();
     for (const material of [

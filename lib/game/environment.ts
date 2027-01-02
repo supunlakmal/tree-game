@@ -4,17 +4,19 @@ import {
   PLANET_SEGMENTS,
   TREE_COUNT,
 } from "./config";
-import {
-  createGroundMaps,
-  createMoonTexture,
-} from "./noise";
+import { createMoonTexture } from "./noise";
 import { softLimit } from "./softlight";
 import { scenes } from "./scenes";
 import { createTree, type Tree } from "./trees";
 import { SKY } from "./sky";
+import { paintTexture } from "./texture";
 
-export function createPlanetSurface(color: number) {
-  const { shade, surface } = createGroundMaps();
+/** `soil` comes from the SoilMaker, `mirror` are the uniforms of the Mirror. */
+export function createPlanetSurface(
+  color: number,
+  soil: THREE.Texture,
+  mirror: Record<string, { value: unknown }>,
+) {
   const ground = new THREE.Mesh(
     new THREE.SphereGeometry(
       PLANET_RADIUS,
@@ -24,20 +26,58 @@ export function createPlanetSurface(color: number) {
     // Low roughness patches read as standing water that mirrors the sky.
     new THREE.MeshStandardMaterial({
       color,
-      map: shade,
-      bumpMap: surface,
-      bumpScale: 1.6,
-      roughnessMap: surface,
+      bumpMap: soil,
+      bumpScale: 2,
+      roughnessMap: soil,
       roughness: 1,
     }),
   );
-  ground.material.onBeforeCompile = (shader) =>
-    softLimit(shader, 0.8, "1.45");
+  ground.material.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, mirror);
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        "#include <common>",
+        `#include <common>
+        uniform float uMirror;
+        uniform mat4 uFlip;
+        uniform sampler2D tMirror;`,
+      )
+      .replace(
+        "#include <roughnessmap_fragment>",
+        `vec4 soil = texture2D(roughnessMap, vRoughnessMapUv);
+        // The same pattern far larger hides that it repeats.
+        float broad = texture2D(roughnessMap, vRoughnessMapUv * 0.13 + 0.3).b;
+        float roughnessFactor = roughness * soil.g;
+        diffuseColor.rgb *= soil.b * (0.55 + broad * 0.65);`,
+      )
+      .replace(
+        "#include <opaque_fragment>",
+        `if (uMirror > 0.0 && soil.a > 0.02) {
+          vec4 twin = uFlip * vec4(-vViewPosition, 1.0);
+          vec2 at = twin.xy / twin.w * 0.5 + 0.5 + (normal.xy - nonPerturbedNormal.xy) * 0.06;
+          float flatness = 1.0 - abs(dot(normal, normalize(vViewPosition)));
+          float k = soil.a * uMirror * (0.12 + 0.68 * flatness * flatness)
+            * smoothstep(240.0, 90.0, vViewPosition.z);
+          outgoingLight = mix(outgoingLight, texture2D(tMirror, at).rgb, k);
+        }
+        #include <opaque_fragment>`,
+      );
+    softLimit(shader, 0.7, "1.15");
+  };
   ground.receiveShadow = true;
   return ground;
 }
 
-export function createSkyDome(map: THREE.Texture, hasMoon: boolean) {
+/**
+ * `sun` and `halo` add the real strength of the sun, which a painted picture
+ * cannot hold. Reflections see far more of it than the eye.
+ */
+export function createSkyDome(
+  map: THREE.Texture,
+  hasMoon: boolean,
+  sun: THREE.Vector3,
+  halo: THREE.Color,
+) {
   const geometry = new THREE.SphereGeometry(PLANET_RADIUS * 4, 64, 64);
   // Spend the whole texture on the strip around the horizon.
   const uv = geometry.attributes.uv;
@@ -57,6 +97,36 @@ export function createSkyDome(map: THREE.Texture, hasMoon: boolean) {
       depthWrite: false,
     }),
   );
+  const light = {
+    // Dome space: y is up, -z is left.
+    uSun: { value: new THREE.Vector3(sun.x, sun.z, -sun.y) },
+    uHalo: { value: halo },
+    uGain: { value: 0 },
+  };
+  dome.userData.gain = light.uGain;
+  dome.material.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, light);
+    shader.vertexShader = shader.vertexShader
+      .replace("#include <common>", "#include <common>\nvarying vec3 vWay;")
+      .replace("#include <begin_vertex>", "#include <begin_vertex>\nvWay = position;");
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        "#include <common>",
+        `#include <common>
+        varying vec3 vWay;
+        uniform vec3 uSun;
+        uniform vec3 uHalo;
+        uniform float uGain;`,
+      )
+      .replace(
+        "#include <opaque_fragment>",
+        `float near = max(0.0, dot(normalize(vWay), uSun));
+        float peak = max(outgoingLight.r, max(outgoingLight.g, outgoingLight.b));
+        outgoingLight *= 1.0 + uGain * pow(smoothstep(0.4, 1.0, peak), 2.0);
+        outgoingLight += uHalo * (pow(near, 24.0) * 0.5 + pow(near, 700.0) * uGain * 30.0);
+        #include <opaque_fragment>`,
+      );
+  };
   dome.rotation.x = Math.PI / 2;
   if (hasMoon) {
     const moon = new THREE.Mesh(
@@ -106,6 +176,26 @@ const bends: Partial<Record<Tree, number>> = {
   pine: 0.3,
 };
 
+/** How much light shines through the leaves, petals or crystals. */
+const glass: Partial<Record<Tree, number>> = {
+  palm: 0.6,
+  fan: 0.7,
+  cactus: 0.12,
+  snowy: 0.45,
+  crystal: 0.8,
+  city: 0.5,
+  alien: 0.7,
+  fir: 0.35,
+  candy: 0.55,
+  coral: 0.6,
+  blossom: 0.85,
+  twisted: 0.2,
+  gem: 0.8,
+  cloud: 0.5,
+  maple: 0.9,
+  pine: 0.4,
+};
+
 export class PalmField extends THREE.InstancedMesh {
   private falling: {
     tree: THREE.Object3D;
@@ -136,6 +226,9 @@ export class PalmField extends THREE.InstancedMesh {
   }
   private readonly shade = { value: 1 };
   private readonly shine = { value: 1 };
+  private readonly through = { value: 0 };
+  /** The first ones drawn are those that stand, and need shade at the foot. */
+  standing = 0;
   private readonly goldColor = new THREE.Color(4.4, 2.3, 0.22);
   /** Fit the palms to the light of the place. */
   light(palm: number, ambient: number) {
@@ -164,6 +257,7 @@ export class PalmField extends THREE.InstancedMesh {
   plant(kind: Tree) {
     this.geometry = this.shape(kind);
     this.bend = bends[kind] ?? 1;
+    this.through.value = glass[kind] ?? 0;
   }
   dispose() {
     this.shapes.forEach((shape) => shape.dispose());
@@ -185,6 +279,24 @@ export class PalmField extends THREE.InstancedMesh {
     (this.material as THREE.Material).onBeforeCompile = (shader) => {
       shader.uniforms.uShade = this.shade;
       shader.uniforms.uShine = this.shine;
+      shader.uniforms.uThrough = this.through;
+      // Light that enters a leaf from behind and leaves it on this side.
+      shader.fragmentShader = shader.fragmentShader
+        .replace("#include <common>", "#include <common>\nuniform float uThrough;")
+        .replace(
+          "#include <opaque_fragment>",
+          `#if NUM_DIR_LIGHTS > 0
+          if (uThrough > 0.0) {
+            vec3 sun = directionalLights[0].direction;
+            float against = clamp(dot(-normalize(vViewPosition), sun), 0.0, 1.0);
+            float behind = clamp(-dot(normalize(vNormal) * faceDirection, sun) + 0.2, 0.0, 1.0);
+            float leaf = smoothstep(0.03, 0.3, max(diffuseColor.g, diffuseColor.r));
+            outgoingLight += diffuseColor.rgb * directionalLights[0].color
+              * uThrough * leaf * (against * against * 0.28 + behind * 0.16);
+          }
+          #endif
+          #include <opaque_fragment>`,
+        );
       shader.vertexShader = shader.vertexShader
         .replace(
           "#include <common>",
@@ -329,6 +441,7 @@ export class PalmField extends THREE.InstancedMesh {
         this.transform.multiplyMatrices(tree.matrix, this.sway),
       );
     }
+    this.standing = this.count;
     for (let i = this.falling.length - 1; i >= 0; i--) {
       const fall = this.falling[i];
       const { tree, start } = fall;
@@ -371,5 +484,38 @@ export class PalmField extends THREE.InstancedMesh {
     }
     this.instanceMatrix.needsUpdate = true;
     if (this.instanceColor) this.instanceColor.needsUpdate = true;
+  }
+}
+
+/** Soft dark patch at the foot of every tree. */
+export class TreeShade extends THREE.InstancedMesh<
+  THREE.PlaneGeometry,
+  THREE.MeshBasicMaterial
+> {
+  constructor(private readonly trees: PalmField) {
+    super(
+      new THREE.PlaneGeometry(30, 30).translate(0, 0, 0.9),
+      new THREE.MeshBasicMaterial({
+        color: 0,
+        map: paintTexture(64, 64, (c) => {
+          const soft = c.createRadialGradient(32, 32, 3, 32, 32, 32);
+          soft.addColorStop(0, "#000");
+          soft.addColorStop(0.35, "#0008");
+          soft.addColorStop(1, "#0000");
+          c.fillStyle = soft;
+          c.fillRect(0, 0, 64, 64);
+        }),
+        transparent: true,
+        opacity: 0.6,
+        depthWrite: false,
+      }),
+      0,
+    );
+    // Moves with the trees at no extra cost.
+    this.instanceMatrix = trees.instanceMatrix;
+    this.frustumCulled = false;
+  }
+  update() {
+    this.count = this.trees.standing;
   }
 }

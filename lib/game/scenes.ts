@@ -1,4 +1,6 @@
 import { worlds } from "./arcade";
+import type { Drift } from "./air";
+import type { Soil } from "./soil";
 import type { Tree } from "./trees";
 import type { Rule } from "./worldRules";
 
@@ -56,6 +58,10 @@ export interface Air {
   /** How high the painted sun stands, in rows of the sky. Else the moon. */
   sun?: number;
   contrast: number;
+  soil: Soil;
+  /** 0 to 1, how much water or ice lies on the ground. */
+  wet: number;
+  drift?: Drift;
 }
 
 type Style = "family" | "outfit" | "rule" | "air";
@@ -423,6 +429,55 @@ const styles: Pick<Scene, Style>[] = [
   outfit: { accent, stripe, wheel, glow, pattern },
 })) as Pick<Scene, Style>[];
 
+const grounds: [Soil, number][] = [
+  ["earth", 0.6],
+  ["street", 0.9],
+  ["sand", 0],
+  ["snow", 0.6],
+  ["rock", 0.2],
+  ["crater", 0],
+  ["street", 0.8],
+  ["sand", 0],
+  ["earth", 0.5],
+  ["sand", 0.35],
+  ["sugar", 0.3],
+  ["sand", 0.3],
+  ["earth", 0.5],
+  ["sand", 0],
+  ["earth", 0.85],
+  ["rock", 0.5],
+  ["snow", 0.35],
+  ["earth", 0.3],
+  ["street", 0.55],
+  ["snow", 0.85],
+];
+
+const snow: Drift = { color: 0xf2f8ff, amount: 1, size: 0.55, flow: [-7, 3, -9], swing: 2.5, flat: 0, glow: 1 };
+const sand: Drift = { color: 0xe0b070, amount: 0.5, size: 0.3, flow: [-26, 9, -1], swing: 2, flat: 0, glow: 0.7 };
+/** What floats in the air, by place. */
+const drifts: (Drift | undefined)[] = [
+  { color: 0xffb070, amount: 0.25, size: 0.3, flow: [-3, 2, 0.5], swing: 3, flat: 0, glow: 0.8 },
+  { color: 0x8affff, amount: 0.3, size: 0.28, flow: [0, 0, 2], swing: 3, flat: 0, glow: 1.6 },
+  sand,
+  snow,
+  { color: 0xff6a1c, amount: 0.6, size: 0.35, flow: [-3, 2, 6], swing: 4, flat: 0, glow: 2.6 },
+  undefined,
+  undefined,
+  { ...sand, color: 0xd88050, amount: 0.4 },
+  { color: 0xfff6c8, amount: 0.35, size: 0.3, flow: [-2, 1, -0.5], swing: 3, flat: 0, glow: 0.8 },
+  undefined,
+  { color: 0xffffff, amount: 0.3, size: 0.35, flow: [0, 0, -3], swing: 3, flat: 0, glow: 1.3 },
+  { color: 0xb8fff8, amount: 0.45, size: 0.5, flow: [0, 0, 8], swing: 2, flat: 0, glow: 0.7 },
+  { color: 0xffb0cc, amount: 0.7, size: 0.8, flow: [-8, 4, -6], swing: 6, flat: 1, glow: 1 },
+  { ...sand, color: 0xe8cf90, amount: 0.35 },
+  { color: 0xc8ff5a, amount: 0.3, size: 0.45, flow: [1, 1, 0.4], swing: 5, flat: 0, glow: 3 },
+  { color: 0xff9aff, amount: 0.35, size: 0.35, flow: [0, 0, 1.5], swing: 3, flat: 0, glow: 2.4 },
+  { color: 0xffffff, amount: 0.3, size: 0.5, flow: [-4, 2, 0.5], swing: 3, flat: 0, glow: 0.7 },
+  { color: 0xf08030, amount: 0.55, size: 1, flow: [-10, 5, -7], swing: 6, flat: 1, glow: 1 },
+  { color: 0xa8b090, amount: 0.45, size: 0.4, flow: [-5, 3, -3], swing: 3, flat: 1, glow: 0.7 },
+  { ...snow, amount: 0.7 },
+];
+
 const airs: Air[] = (
   [
     [0xbcd0ff, 0.1, 0.16],
@@ -446,7 +501,15 @@ const airs: Air[] = (
     [0xd8ff4a, 0.16, 0.2, 500],
     [0x8affd8, 0, 0.18],
   ] as [number, number, number, number?][]
-).map(([rays, shine, contrast, sun]) => ({ rays, shine, contrast, sun }));
+).map(([rays, shine, contrast, sun], i) => ({
+  rays,
+  shine,
+  contrast,
+  sun,
+  soil: grounds[i][0],
+  wet: grounds[i][1],
+  drift: drifts[i],
+}));
 
 /** Towards the sun or moon, from anywhere in the world. */
 export function sunOf({ sun }: Air): [number, number, number] {
