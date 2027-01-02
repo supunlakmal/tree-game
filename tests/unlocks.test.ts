@@ -7,6 +7,7 @@ import {
   upgradeProfile,
   worlds,
 } from "../lib/game/arcade";
+import { SEASON } from "../lib/game/config";
 
 const old = (data: object) => upgradeProfile(data as never);
 
@@ -16,7 +17,9 @@ test("a new player owns only the free items", () => {
 test("an old profile keeps its coins and everything it could use", () => {
   const p = old({ coins: 105, car: 1, world: 2, best: 900, daily: "x" });
   assert.equal(p.coins, 105);
-  assert.equal(p.best, 900);
+  // Scores from before the rules changed do not count any more.
+  assert.equal(p.best, 0);
+  assert.equal(old({ best: 900, season: SEASON }).best, 900);
   for (const name of [
     "Comet GT",
     "Viper RS",

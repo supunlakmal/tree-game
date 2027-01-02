@@ -1,10 +1,12 @@
 import { cars, worlds } from "./arcade";
 import { RULES_VERSION, STEP, Simulation } from "./simulation";
+import { MAX_SEED } from "./trip";
 
 export interface Submission {
   rules: number;
   world: number;
   car: number;
+  seed: number;
   reduce: boolean;
   /** Key presses as pairs: mask, number of steps, mask, number of steps… */
   keys: number[];
@@ -36,17 +38,19 @@ export function unpackKeys(keys: unknown): number[] | null {
 }
 
 export function parseSubmission(body: unknown) {
-  const { rules, world, car, reduce, keys } = (body ?? {}) as Submission;
+  const { rules, world, car, seed, reduce, keys } = (body ?? {}) as Submission;
   const inputs = unpackKeys(keys);
   if (!inputs || !worlds[world] || !cars[car] || typeof reduce !== "boolean")
     return null;
-  return { rules, world, car, reduce, inputs };
+  if (!Number.isInteger(seed) || seed < 1 || seed > MAX_SEED) return null;
+  return { rules, world, car, seed, reduce, inputs };
 }
 
 /** Plays the run again. Null when it did not end exactly where it should. */
 export function replayRun(run: {
   world: number;
   car: number;
+  seed: number;
   reduce: boolean;
   inputs: number[];
 }) {

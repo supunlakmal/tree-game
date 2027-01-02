@@ -1,9 +1,21 @@
-import { GAME_DURATION_SECONDS } from "./config";
+import { GAME_DURATION_SECONDS, SEASON } from "./config";
 import {
   BOSS,
-  levelAt, plural, remaining, type Level } from "./levels";
-import { BURN_SECONDS, SURGE_SECONDS } from "./worldRules";
+  STAGES,
+  planWorld,
+  plural,
+  remaining,
+  stageOf,
+  type Level,
+} from "./levels";
+import {
+  BURN_SECONDS,
+  MINE_SECONDS,
+  SURGE_SECONDS,
+  type Rule,
+} from "./worldRules";
 import type { MissionState } from "./missions";
+import type { Door } from "./trip";
 
 export const worlds = [
   {
@@ -96,6 +108,10 @@ export const defaultProfile = {
     claimed: [false, false, false],
   } as MissionState,
   ghost: true,
+  /** The season that best and bestLevel belong to. */
+  season: SEASON,
+  /** Most stars earned in each place, by its number in scenes. */
+  stars: [] as number[],
   owned: [cars[0].name, worlds[0].name],
 };
 export type Profile = typeof defaultProfile;
@@ -115,6 +131,9 @@ const oldPrices: Record<string, number> = {
 
 export function upgradeProfile(saved: Partial<Profile>): Profile {
   const next = { ...defaultProfile, ...saved };
+  // Scores from before the rules changed cannot be compared with new ones.
+  if (saved.season !== SEASON)
+    Object.assign(next, { season: SEASON, best: 0, bestLevel: 0 });
   if (saved.owned) return next;
   const opened = Object.keys(oldPrices).filter(
     (name) => oldPrices[name] <= next.coins,
@@ -163,22 +182,52 @@ export type Cue =
   | { kind: "chain"; value: number }
   | { kind: "pickup"; power: Power }
   | { kind: "gold" | "wreck" | "bust" | "jump" | "level" | "tick" | "boss" }
-  | { kind: "surge" | "burn" | "storm" | "portal" };
+  | { kind: "surge" | "burn" | "storm" | "portal" }
+  | { kind: "mud" | "mine" | "bounce" };
 export type Tone =
   "palm" | "gold" | "drift" | "pickup" | "patrol" | "bust" | "jump";
 
+/** What a cleared world earned. */
+export interface Visit {
+  place: number;
+  stars: number;
+  fast: boolean;
+  chain: boolean;
+  clean: boolean;
+}
+/** The chain that earns a star. */
+export const STAR_CHAIN = 12;
+/** Points for every second that no longer fits on the clock. */
+const SPARE_SECOND = 100;
+/** The clock stands still this long after a portal. */
+const ARRIVAL_SECONDS = 1.5;
+const HARD_SCORE = 1.5;
+const HARD_COINS = 2;
+
 export class Round {
   level = 1;
-  rules = levelAt(1);
+  /** Counts from 1. */
+  world = 1;
+  place = 0;
+  rule: Rule = "classic";
+  hard = false;
+  levels: Level[];
+  rules: Level;
+  /** The world is cleared and the portals are open. */
+  resting = false;
+  readonly visits: Visit[] = [];
+  /** When this world and this level began. */
+  worldStart = 0;
+  levelStart = 0;
   readonly cues: Cue[] = [];
   tone: Tone = "palm";
   private counted = 0;
   private levelHits = 0;
-  private levelStart = 0;
+  private worldChain = 0;
+  private crashes = 0;
+  private frozen = 0;
   /** End of the short burst from a boost pad. */
   surgeUntil = 0;
-  /** The boss cannot be hit, or hit the player, before this time. */
-  bossSafe = 0;
   get protected() {
     return (
       this.shield > this.elapsed ||
@@ -208,15 +257,55 @@ export class Round {
   get multiplier() {
     return this.chain >= 10 ? 5 : 1 + Math.floor(this.chain / 3);
   }
+
+  constructor(private readonly seed = 1, start?: { place: number; rule: Rule }) {
+    if (start) Object.assign(this, start);
+    this.levels = this.plan();
+    this.rules = this.levels[0];
+  }
+
+  private plan(before?: Level) {
+    const { seed, rule, hard } = this;
+    return planWorld(this.world, {
+      seed,
+      rule,
+      hard,
+      before: before?.goal.kind,
+    });
+  }
+
+  /** The car came through a portal. */
+  begin({ place, rule, hard }: { place: number; rule: Rule; hard: boolean }) {
+    Object.assign(this, { place, rule, hard });
+    this.world++;
+    this.level++;
+    this.levels = this.plan(this.rules);
+    this.rules = this.levels[0];
+    this.resting = false;
+    this.crashes = this.worldChain = this.counted = this.levelHits = 0;
+    this.worldStart = this.levelStart = this.elapsed;
+    this.frozen = this.elapsed + ARRIVAL_SECONDS;
+  }
+
+  /** In a finish that belongs to the weather, when it began. */
+  get weather() {
+    return this.rules.goal.kind === "storm" && !this.resting
+      ? this.levelStart
+      : undefined;
+  }
+
   tick(dt: number) {
     this.elapsed += dt;
-    const before = Math.ceil(this.time);
-    this.time = Math.max(0, this.time - dt);
-    const now = Math.ceil(this.time);
-    if (now < before && now > 0 && now <= 10) this.cues.push({ kind: "tick" });
+    if (!this.resting && this.elapsed >= this.frozen) {
+      const before = Math.ceil(this.time);
+      this.time = Math.max(0, this.time - dt);
+      const now = Math.ceil(this.time);
+      if (now < before && now > 0 && now <= 10)
+        this.cues.push({ kind: "tick" });
+    }
     if (this.elapsed - this.lastHit > 4) this.chain = 0;
   }
-  /** Chains only count palms hit since the level began. */
+  /** Chains only count trees hit since the level began. */
   get progress() {
     const { kind, target } = this.rules.goal;
     return Math.min(
@@ -224,23 +313,55 @@ export class Round {
       kind === "chain" ? Math.min(this.chain, this.levelHits) : this.counted,
     );
   }
+
+  /** Adds points and returns how many it came to. */
+  private award(points: number) {
+    const earned = Math.round(points * (this.hard ? HARD_SCORE : 1));
+    this.score += earned;
+    return earned;
+  }
+  private pay(coins: number) {
+    this.coins += coins * (this.hard ? HARD_COINS : 1);
+  }
+  /** The clock holds a minute. What does not fit turns into points. */
+  private gain(seconds: number) {
+    this.time += seconds;
+    const spare = this.time - GAME_DURATION_SECONDS;
+    if (spare <= 0) return;
+    this.time = GAME_DURATION_SECONDS;
+    this.award(spare * SPARE_SECOND);
+  }
+
   private advance() {
-    if (this.progress < this.rules.goal.target) return;
+    if (this.resting || this.progress < this.rules.goal.target) return;
     if (this.rules.goal.kind === "boss") {
       this.wrecks++;
-      this.score += BOSS.score;
-      this.coins += BOSS.coins;
-      this.notify("Boss wrecked +" + BOSS.score, "patrol");
+      this.award(BOSS.score);
+      this.pay(BOSS.coins);
+      this.notify("Boss wrecked +" + BOSS.score.toLocaleString("en"), "patrol");
     }
-    this.score += 1000 * this.level;
-    this.coins += 5 + this.level;
-    this.time += this.rules.bonusSeconds;
+    this.award(1000 * this.level);
+    this.pay(5 + this.level);
+    this.gain(this.rules.bonusSeconds);
+    this.cues.push({ kind: "level" });
+    const stage = stageOf(this.level);
+    if (stage === STAGES) return this.finish();
     this.level++;
-    this.rules = levelAt(this.level);
+    this.rules = this.levels[stage];
     this.counted = this.levelHits = 0;
     this.levelStart = this.elapsed;
-    this.cues.push({ kind: "level" });
   }
+
+  private finish() {
+    this.resting = true;
+    const par = this.levels.reduce((sum, level) => sum + level.par, 0);
+    const fast = this.elapsed - this.worldStart <= par;
+    const chain = this.worldChain >= STAR_CHAIN;
+    const clean = !this.crashes;
+    const stars = Math.max(1, Number(fast) + Number(chain) + Number(clean));
+    this.visits.push({ place: this.place, stars, fast, chain, clean });
+  }
+
   notify(message: string, tone: Tone) {
     this.tone = tone;
     this.message = message;
@@ -255,18 +376,17 @@ export class Round {
       points += (i < gold ? 1000 : 100) * this.multiplier * (drift ? 2 : 1);
     }
     this.longest = Math.max(this.longest, this.chain);
-    this.coins += count + gold * 4;
-    this.score += points;
-    const seconds = count * this.rules.secondsPerPalm;
-    this.time += seconds;
+    this.worldChain = Math.max(this.worldChain, this.chain);
+    this.pay(count + gold * 4);
+    points = this.award(points);
+    const seconds = this.resting ? 0 : count * this.rules.secondsPerPalm;
+    this.gain(seconds);
     this.notify(
       (gold ? "Gold! " : "") +
         (drift ? "Drift ×2 " : "") +
         "+" +
         points +
-        "  +" +
-        Number(seconds.toFixed(1)) +
-        "s",
+        (seconds ? "  +" + Number(seconds.toFixed(1)) + "s" : ""),
       gold ? "gold" : drift ? "drift" : "palm",
     );
     this.cues.push(
@@ -276,7 +396,8 @@ export class Round {
     if (drift) this.drifts += count;
     this.levelHits += count;
     const { kind } = this.rules.goal;
-    if (kind === "palms") this.counted += count;
+    if (kind === "palms" || kind === "storm" || kind === "dodge")
+      this.counted += count;
     if (kind === "gold") this.counted += gold;
     if (kind === "drift" && drift) this.counted += count;
     this.advance();
@@ -292,9 +413,9 @@ export class Round {
   crash() {
     if (this.protected) {
       this.wrecks++;
-      this.score += 2500;
-      this.coins += 5;
-      this.notify("Patrol wrecked +2500", "patrol");
+      const points = this.award(2500);
+      this.pay(5);
+      this.notify("Patrol wrecked +" + points, "patrol");
       this.cues.push({ kind: "wreck" });
       if (this.rules.goal.kind === "wreck") this.counted++;
       this.advance();
@@ -304,48 +425,82 @@ export class Round {
   }
   /** Contact with the boss. Returns whether the player won the exchange. */
   strikeBoss() {
-    this.bossSafe = this.elapsed + BOSS.safe;
     if (!this.protected) return this.bust();
-    this.time += BOSS.hitSeconds;
+    this.gain(BOSS.hitSeconds);
     this.counted++;
     this.notify("Boss hit +" + BOSS.hitSeconds + "s", "patrol");
     this.cues.push({ kind: "boss" });
     this.advance();
     return true;
   }
+  /** Something went wrong, which also costs a star. */
+  private lose(seconds: number, name: string) {
+    this.crashes++;
+    this.time = Math.max(0, this.time - seconds);
+    this.notify(name + " −" + seconds + "s", "bust");
+  }
   private bust() {
     this.chain = 0;
-    this.time = Math.max(0, this.time - 4);
-    this.notify("Busted −4s", "bust");
+    this.lose(4, "Busted");
     this.cues.push({ kind: "bust" });
     return false;
+  }
+  /** Drove over a mine. A shield blocks it. */
+  mine() {
+    if (this.shield > this.elapsed) return false;
+    this.lose(MINE_SECONDS, "Mine");
+    this.cues.push({ kind: "mine" });
+    return true;
   }
   surge() {
     this.surgeUntil = this.elapsed + SURGE_SECONDS;
     this.notify("Boost!", "pickup");
     this.cues.push({ kind: "surge" });
+    if (this.rules.goal.kind === "pads") this.counted++;
+    this.advance();
+  }
+  private slip() {
+    if (this.rules.goal.kind === "dodge")
+      this.counted = Math.max(0, this.counted - 3);
   }
   /** Lava contact. A shield blocks it. */
   burn() {
-    if (this.shield > this.elapsed) return false;
-    this.time = Math.max(0, this.time - BURN_SECONDS);
-    this.notify("Lava −" + BURN_SECONDS + "s", "bust");
+    if (this.shield > this.elapsed || this.resting) return false;
+    this.lose(BURN_SECONDS, "Lava");
+    this.slip();
     this.cues.push({ kind: "burn" });
     return true;
+  }
+  /** Mud costs speed but no time. A shield blocks it. */
+  splash() {
+    if (this.shield > this.elapsed) return false;
+    this.slip();
+    this.notify("Mud!", "bust");
+    this.cues.push({ kind: "mud" });
+    return true;
+  }
+  bounce() {
+    this.notify("Bounce!", "jump");
+    this.cues.push({ kind: "bounce" });
   }
   warnStorm() {
     this.notify("Sandstorm coming", "drift");
     this.cues.push({ kind: "storm" });
   }
-  land(points = 0) {
-    this.jumps++;
-    this.time += 5;
-    this.score += points;
-    this.notify(
-      "Perfect jump +5s" + (points ? " +" + points : ""),
-      "jump",
-    );
-    this.cues.push({ kind: "jump" });
+  /** A straight landing pays time; any landing counts for a jump goal. */
+  land(points = 0, straight = true) {
+    if (straight) {
+      this.jumps++;
+      const earned = this.award(points);
+      this.gain(3);
+      this.notify(
+        "Perfect jump +3s" + (earned ? " +" + earned : ""),
+        "jump",
+      );
+      this.cues.push({ kind: "jump" });
+    }
+    if (this.rules.goal.kind === "jump") this.counted++;
+    this.advance();
   }
   hud() {
     const active = [
@@ -355,9 +510,19 @@ export class Round {
     ] as const;
     return {
       level: this.level,
+      world: this.world,
+      place: this.place,
+      hard: this.hard,
+      resting: this.resting,
+      visits: this.visits,
+      patrols: this.rules.patrols,
       goal: this.rules.goal,
       progress: this.progress,
-      banner: this.level > 1 && this.elapsed - this.levelStart < 1.6,
+      // Not on arrival, as the name of the place is shown then.
+      banner:
+        !this.resting &&
+        this.levelStart > this.worldStart &&
+        this.elapsed - this.levelStart < 1.6,
       tone: this.tone,
       hits: this.hits,
       gold: this.gold,
@@ -391,8 +556,10 @@ export class Round {
 export type Hud = ReturnType<Round["hud"]> & {
   speed: number;
   storm: number;
-  /** Name of the place just reached, for a moment. */
-  arrival: string;
+  /** Just arrived in this place. */
+  arrival: boolean;
+  /** The two portals, left and right, while they are open. */
+  doors: (Door & { chosen: boolean })[];
 };
 
 /** The closest thing to aim for next: the unfinished level or an unlock. */

@@ -129,6 +129,17 @@ export class Synth {
         this.noise(0.6, 0.4, 2600);
         this.tone(160, 0.4, 0.3, { to: 55, type: "sawtooth", cutoff: 700 });
         break;
+      case "mine":
+        this.tone(110, 0.6, 0.5, { to: 32, type: "sine" });
+        this.noise(0.5, 0.45, 800);
+        break;
+      case "mud":
+        this.noise(0.45, 0.35, 420, undefined, "lowpass");
+        this.tone(140, 0.3, 0.2, { to: 60, type: "sine" });
+        break;
+      case "bounce":
+        this.tone(180, 0.35, 0.28, { to: 720, type: "sine" });
+        break;
       case "storm": {
         // Overlapping gusts that swell with the storm.
         const now = this.ctx.currentTime;

@@ -42,7 +42,7 @@ function tuft() {
 /** Small plants and stones. They give the eye something to judge speed by. */
 function groundCover(world: number, palms: THREE.Vector3[], amount: number) {
   const group = new THREE.Group();
-  const spots = spotsFor(world, palms).map((s) => new THREE.Vector3(s.x, s.y, s.z));
+  const spots = spotsFor(palms).map((s) => new THREE.Vector3(s.x, s.y, s.z));
   const rocks = soften(new THREE.MeshLambertMaterial({ flatShading: true }));
   const plants = soften(
     new THREE.MeshLambertMaterial({ side: THREE.DoubleSide }),

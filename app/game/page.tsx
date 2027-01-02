@@ -20,7 +20,7 @@ import {
 } from "@/lib/game/arcade";
 import type { GameEngineOptions } from "@/lib/game/GameEngine";
 import { today, type MissionState } from "@/lib/game/missions";
-import { newTrip } from "@/lib/game/scenes";
+import { newSeed } from "@/lib/game/trip";
 import { settleRun } from "@/lib/game/progress";
 import { RULES_VERSION, packKeys } from "@/lib/game/submission";
 import {
@@ -44,7 +44,9 @@ const runStatus: Record<RunStatus, string> = {
   outdated: "The game was updated. Reload the page to save scores",
 };
 function ghostKey(name: string, driver: Profile) {
-  return "palm-path:" + name.toLowerCase() + ":" + driver.world;
+  return (
+    "palm-path-" + RULES_VERSION + ":" + name.toLowerCase() + ":" + driver.world
+  );
 }
 function loadGhost(name: string, driver: Profile): number[] {
   if (!driver.ghost) return [];
@@ -95,7 +97,7 @@ export default function Game() {
       profile: driver,
       ghost: loadGhost(player, driver),
       onHud: setHud,
-      trip: newTrip(driver.world),
+      seed: newSeed(driver.world),
     });
     setMusic(localStorage.getItem("night-drive-music") !== "false");
     setMuted(localStorage.getItem("night-drive-muted") === "true");
@@ -120,7 +122,7 @@ export default function Game() {
       profile: driver,
       ghost: loadGhost(name, driver),
       onHud: setHud,
-      trip: newTrip(driver.world),
+      seed: newSeed(driver.world),
     });
   }, [name]);
 
@@ -144,12 +146,15 @@ export default function Game() {
     setMissions(settled.profile.missions);
     setBest(hud.score > driver.best);
     setTarget(nextTarget(hud, settled.profile.coins, driver.owned));
-    const { earned, missionCoins, affordable } = settled;
+    const { earned, missionCoins, newStars, affordable } = settled;
     setReward(
       "+" +
         earned +
         " coins" +
         (missionCoins ? " · " + missionCoins + " from missions" : "") +
+        (newStars
+          ? " · " + newStars + " new star" + (newStars > 1 ? "s" : "")
+          : "") +
         (affordable.length
           ? " · You can now afford " + affordable.join(", ")
           : ""),
@@ -188,6 +193,7 @@ export default function Game() {
         rules: RULES_VERSION,
         world,
         car,
+        seed: options.seed,
         reduce: engine.current.reduce,
         keys: packKeys(recording.current),
       });

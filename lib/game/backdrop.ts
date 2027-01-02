@@ -8,6 +8,8 @@ import { scenes } from "./scenes";
 import { paintSky, skySize, surface } from "./sky";
 import type { Tree } from "./trees";
 import type { Scenery } from "./visuals";
+import type { WorldFx } from "./worldFx";
+import type { Rule } from "./worldRules";
 
 const FADE_SECONDS = 2.4;
 const GLOW = 1.5;
@@ -23,6 +25,7 @@ export type Palette = Tones & {
   bare: boolean;
   tree: Tree;
   wear: Wear;
+  rule: Rule;
 };
 
 function paletteOf(index: number): Palette {
@@ -32,9 +35,9 @@ function paletteOf(index: number): Palette {
   ) as Tones;
   // Where nothing grows, plants fade into the ground before they are hidden.
   if (!scene.plants) colors.plants.copy(colors.ground);
-  const { ambient, palm, tree } = scene;
+  const { ambient, palm, tree, rule } = scene;
   const wear = new Wear(scene.outfit);
-  return { ...colors, ambient, palm, tree, wear, bare: !scene.plants };
+  return { ...colors, ambient, palm, tree, wear, rule, bare: !scene.plants };
 }
 
 function skyTexture(image: HTMLCanvasElement | OffscreenCanvas) {
@@ -80,8 +83,8 @@ interface Pending {
 }
 
 /**
- * Sky, light and colours. Gets the next place ready while the player drives,
- * then shows it behind a portal or fades to it.
+ * Sky, light and colours. Gets the two next places ready while the player
+ * drives, then shows them behind the portals or fades to the chosen one.
  */
 export class Backdrop {
   private readonly pmrem: THREE.PMREMGenerator;
@@ -89,14 +92,17 @@ export class Backdrop {
   private readonly sky: THREE.HemisphereLight;
   private readonly mixed: Palette;
   private view: View;
+  /** Only while fading. */
   private next?: View;
+  /** Places that wait behind the portals. */
+  private readonly ready = new Map<number, View>();
   private pending?: Pending;
+  /** Chosen before it was ready. */
+  private late?: number;
   private fade = 0;
-  /** The next place is ready and waits behind a portal. */
-  waiting = false;
   private worker = startWorker();
-  /** The sky not on screen. Two take turns, as making one stalls the game. */
-  private spare?: THREE.Texture;
+  /** Skies not in use. Three take turns, as making one stalls the game. */
+  private readonly spare: THREE.Texture[] = [];
   private readonly kept = new Map<string, THREE.Material>();
 
   constructor(
@@ -109,6 +115,7 @@ export class Backdrop {
       scenery: Scenery;
       dust: DustParticleSystem;
       car: Car;
+      fx: WorldFx;
     },
     start: number,
     /** Phones get a smaller sky and fewer details in the portal. */
@@ -138,10 +145,12 @@ export class Backdrop {
     const { canvas, ctx } = surface(...skySize(light));
     for (const _ of paintSky(ctx, start, light)) void _;
     this.view = this.build(start, skyTexture(canvas));
-    if (this.worker) {
-      this.spare = skyTexture(canvas);
-      renderer.initTexture(this.spare);
-    }
+    if (this.worker)
+      for (let i = 0; i < 2; i++) {
+        const sky = skyTexture(canvas);
+        renderer.initTexture(sky);
+        this.spare.push(sky);
+      }
     this.layer(this.view, 0, 1);
     scene.add(this.view.dome);
     scene.environment = this.view.light.texture;
@@ -149,31 +158,37 @@ export class Backdrop {
     this.apply(this.view.colors);
   }
 
-  /** The place around the car. A fade counts from its start. */
-  get place() {
-    return this.next && !this.waiting ? this.next.index : this.view.index;
-  }
-  /** The place behind the portal. */
-  get beyond() {
-    return (this.next ?? this.view).index;
+  /** Whether a place can be shown behind a portal. */
+  has(place: number) {
+    return this.ready.has(place);
   }
 
-  /** `want` is the place to show now and `soon` the one to get ready. */
-  update(
-    frame: number,
-    want: number,
-    soon: number,
-    camera: THREE.Vector3,
-    portal: boolean,
-  ) {
-    if (this.waiting) {
-      // The portal decides when to go on.
-    } else if (this.next) this.blend(frame);
-    else if (want !== this.view.index) {
-      if (this.prepare(want)) this.begin(portal);
-    } else this.prepare(soon);
+  /** `soon` are the places to get ready. */
+  update(frame: number, soon: number[], camera: THREE.Vector3) {
+    if (this.next) this.blend(frame);
+    else if (this.late !== undefined) {
+      if (this.prepare(this.late)) {
+        const view = this.pending!.view!;
+        this.pending = this.late = undefined;
+        this.scene.add(view.dome);
+        this.begin(view);
+      }
+    } else {
+      const missing = soon.find((place) => !this.ready.has(place));
+      if (missing !== undefined && this.prepare(missing)) this.store();
+    }
     this.view.dome.position.copy(camera);
     this.next?.dome.position.copy(camera);
+    for (const { dome } of this.ready.values()) dome.position.copy(camera);
+  }
+
+  private store() {
+    const view = this.pending!.view!;
+    this.pending = undefined;
+    this.layer(view, 0, 1);
+    view.dome.visible = false;
+    this.scene.add(view.dome);
+    this.ready.set(view.index, view);
   }
 
   /** Does a little work per call, and is true once the view is ready. */
@@ -216,8 +231,7 @@ export class Backdrop {
   /** Hands one strip of the sky to the GPU. */
   private fill(pending: Pending) {
     const strips = pending.strips!;
-    pending.map ??= this.spare!;
-    this.spare = undefined;
+    pending.map ??= this.spare.pop() ?? this.blank();
     const strip = strips[pending.filled];
     // copyTextureToTexture() would do, but it waits for the GPU and stalls.
     const gl = this.renderer.getContext();
@@ -242,6 +256,12 @@ export class Backdrop {
     if (pending.filled === strips.length) pending.strips = undefined;
   }
 
+  private blank() {
+    const sky = skyTexture(surface(...skySize(this.light)).canvas);
+    this.renderer.initTexture(sky);
+    return sky;
+  }
+
   private build(index: number, map: THREE.Texture): View {
     const dome = createSkyDome(map, scenes[index].moon);
     const surroundings = new THREE.Scene();
@@ -251,48 +271,61 @@ export class Backdrop {
     return { index, dome, light, colors: paletteOf(index) };
   }
 
-  private begin(portal: boolean) {
-    this.next = this.pending!.view!;
-    this.pending = undefined;
-    this.waiting = portal;
-    this.scene.add(this.next.dome);
-    if (portal) {
-      this.layer(this.next, 0, 1);
-      this.next.dome.visible = false;
-      return;
-    }
-    this.fade = 0;
-    this.layer(this.view, -2, 1);
-    this.layer(this.next, 0, 0);
-  }
-
   /**
-   * Switches the whole scene to the next place, or back, within a frame.
-   * Reflections stay, as changing them makes every shiny material start over.
+   * Switches the whole scene to a place behind a portal, or back, within a
+   * frame. Reflections stay, as changing them makes every shiny material
+   * start over.
    */
-  dress(next: boolean) {
-    const view = next ? this.next! : this.view;
-    this.view.dome.visible = !next;
-    if (this.next) this.next.dome.visible = next;
-    if (this.light) this.parts.scenery.visible = !next;
+  dress(place?: number) {
+    const view = (place !== undefined && this.ready.get(place)) || this.view;
+    this.view.dome.visible = view === this.view;
+    view.dome.visible = true;
+    if (view === this.view)
+      for (const { dome } of this.ready.values()) dome.visible = false;
+    if (this.light) this.parts.scenery.visible = view === this.view;
     this.apply(view.colors);
   }
 
-  /** The car is through the portal. */
-  cross() {
-    this.dress(true);
+  /** The car is through a portal, or fades into the place. */
+  cross(place: number, fade: boolean) {
+    // A fade that is still going on ends here.
+    if (this.next) this.settle(this.next);
+    const view = this.ready.get(place);
+    this.ready.delete(place);
+    for (const other of this.ready.values()) {
+      this.scene.remove(other.dome);
+      this.free(other);
+    }
+    this.ready.clear();
+    if (!view) {
+      this.late = place;
+      return;
+    }
+    view.dome.visible = true;
+    if (fade) return this.begin(view);
+    this.view.dome.visible = false;
     this.parts.scenery.visible = true;
-    this.scene.environment = this.next!.light.texture;
-    this.settle();
+    this.scene.environment = view.light.texture;
+    this.apply(view.colors);
+    this.settle(view);
   }
 
-  private settle() {
+  private begin(view: View) {
+    this.next = view;
+    this.fade = 0;
+    this.layer(this.view, -2, 1);
+    this.layer(view, 0, 0);
+  }
+
+  private settle(view: View) {
     this.scene.remove(this.view.dome);
     this.free(this.view);
-    this.view = this.next!;
+    this.view = view;
     this.next = undefined;
-    this.parts.palms.keep(this.view.colors.tree);
-    this.waiting = false;
+    this.layer(view, 0, 1);
+    this.scene.environment = view.light.texture;
+    this.scene.environmentIntensity = GLOW;
+    this.parts.palms.keep(view.colors.tree);
   }
 
   private blend(frame: number) {
@@ -308,12 +341,14 @@ export class Backdrop {
     this.mixed.wear.lerp(from.wear, to.wear, t);
     this.mixed.bare = t < 1 ? from.bare && to.bare : to.bare;
     this.mixed.tree = t < 0.5 ? from.tree : to.tree;
+    // The car already drives by the new rule.
+    this.mixed.rule = to.rule;
     this.layer(next, 0, t);
     // Reflections cannot be mixed, so they dim, swap and come back.
     this.scene.environmentIntensity = GLOW * (0.25 + 0.75 * Math.abs(1 - 2 * t));
     if (t >= 0.5) this.scene.environment = next.light.texture;
     this.apply(this.mixed);
-    if (this.fade === 1) this.settle();
+    if (this.fade === 1) this.settle(next);
   }
 
   private apply(colors: Palette) {
@@ -327,6 +362,7 @@ export class Backdrop {
     parts.palms.plant(colors.tree);
     parts.scenery.recolor(colors);
     parts.car.dress(colors.wear);
+    parts.fx.show(colors.rule);
     parts.dust.points.material.uniforms.uColor.value.copy(colors.dust);
   }
 
@@ -358,7 +394,7 @@ export class Backdrop {
   }
 
   private recycle(map: THREE.Texture) {
-    if (this.worker && !this.spare) this.spare = map;
+    if (this.worker && this.spare.length < 2) this.spare.push(map);
     else map.dispose();
   }
 
@@ -375,7 +411,8 @@ export class Backdrop {
     this.drop();
     this.free(this.view);
     if (this.next) this.free(this.next);
-    this.spare?.dispose();
+    for (const view of this.ready.values()) this.free(view);
+    this.spare.forEach((sky) => sky.dispose());
     this.kept.forEach((material) => material.dispose());
     this.pmrem.dispose();
     this.worker?.terminate();

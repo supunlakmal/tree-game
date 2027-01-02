@@ -1,35 +1,14 @@
 import * as THREE from "three";
 import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
 import { PLANET_RADIUS } from "./config";
+import type { Gate } from "./gate";
+import type { Side } from "./trip";
 
-/** How far ahead a portal opens. */
-export const PORTAL_AHEAD = 330;
-/** It closes in at least this fast, so a parked car still gets through. */
-const MIN_SPEED = 90;
-/** And no faster than this, so there is time to look through it. */
-const MAX_SPEED = 165;
-const RADIUS = 46;
+/** Two fit side by side. */
+const RADIUS = 38;
 const HEIGHT = 27;
 /** The ring and its glow reach past the opening. */
 const REACH = 1.5;
-
-/**
- * Keeps the portal in the car's path. It stands still while the car drives
- * straight at it, and slides along when the car turns. Looks only: it reads
- * the car and never changes the run.
- */
-export class PortalPath {
-  /** Left to go for the car. Negative once it is through. */
-  distance = PORTAL_AHEAD;
-  constructor(public heading: number) {}
-  advance(frame: number, speed: number, angle: number) {
-    this.distance -= THREE.MathUtils.clamp(speed, MIN_SPEED, MAX_SPEED) * frame;
-    // Lazy while far away, but firmly in line by the time the car arrives.
-    const near = Math.max(0, 1 - Math.max(0, this.distance) / PORTAL_AHEAD);
-    const turn = 4 + 16 * near;
-    this.heading += (angle - this.heading) * (1 - Math.exp(-turn * frame));
-  }
-}
 
 const vertexShader = `
   varying vec2 vPoint;
@@ -39,8 +18,9 @@ const vertexShader = `
   }
 `;
 
+/** One of the two openings. Where they stand is up to the Gate. */
 export class Portal {
-  private path?: PortalPath;
+  open = false;
   private age = 0;
   /** How far in front of the camera the opening is. */
   depth = 0;
@@ -123,52 +103,65 @@ export class Portal {
     this.group.visible = false;
   }
 
-  get open() {
-    return !!this.path;
+  /** Whether the next world can be seen through it, or only the ring. */
+  set clear(clear: boolean) {
+    this.glass.visible = clear;
+  }
+  get clear() {
+    return this.open && this.glass.visible;
   }
 
-  start(angle: number, color: number) {
-    this.path = new PortalPath(angle);
+  start(color: number) {
+    this.open = true;
     this.age = 0;
     this.group.visible = true;
     this.ring.material.uniforms.uColor.value.set(color);
   }
 
-  /** True in the frame the camera goes through. */
+  close() {
+    this.open = this.group.visible = false;
+  }
+
+  /** True once the camera is through. */
   update(
     frame: number,
-    car: { speed: number; angle: number; jumpHeight: number },
+    gate: Gate,
+    side: Side,
+    jumpHeight: number,
     camera: THREE.Camera,
   ) {
-    const { path } = this;
-    if (!path) return false;
     this.age += frame;
     this.ring.material.uniforms.uTime.value += frame;
-    path.advance(frame, car.speed * 60, car.angle);
-    const turn = path.distance / PLANET_RADIUS;
+    const { distance } = gate;
+    const heading = gate.headingOf(side);
+    const turn = distance / PLANET_RADIUS;
     // Rises to meet a jumping car.
     const lift =
-      car.jumpHeight * (1 - THREE.MathUtils.smoothstep(path.distance, 40, 240));
+      jumpHeight * (1 - THREE.MathUtils.smoothstep(distance, 40, 240));
     const r = PLANET_RADIUS + HEIGHT + lift;
     this.position.set(
-      Math.cos(path.heading) * Math.sin(turn) * r,
-      -Math.sin(path.heading) * Math.sin(turn) * r,
+      Math.cos(heading) * Math.sin(turn) * r,
+      -Math.sin(heading) * Math.sin(turn) * r,
       Math.cos(turn) * r,
     );
     // Springs open a little too far, then settles.
     const t = Math.min(1, this.age / 0.55) - 1;
-    const size = RADIUS * (1 + 2.4 * t ** 3 + 1.4 * t ** 2);
+    let size = RADIUS * (1 + 2.4 * t ** 3 + 1.4 * t ** 2);
+    const taken = gate.side === side;
+    // The one not taken closes, and the other opens wide.
+    if (gate.locked) {
+      const near = 1 - THREE.MathUtils.smoothstep(distance, 20, 110);
+      size *= taken ? 1 + 0.3 * near : 1 - near;
+    }
     this.size = Math.max(0.001, size);
     this.group.position.copy(this.position);
     // It faces the camera, so one depth is right for the whole opening.
     this.group.quaternion.copy(camera.quaternion);
     this.group.scale.setScalar(this.size);
+    this.group.visible = this.size > 1;
     this.ahead.set(0, 0, -1).applyQuaternion(camera.quaternion);
     this.depth = this.position.sub(camera.position).dot(this.ahead);
-    if (this.depth > 3) return false;
-    this.path = undefined;
-    this.group.visible = false;
-    return true;
+    return taken && gate.locked && this.depth <= 3;
   }
 
   /**
@@ -178,8 +171,9 @@ export class Portal {
   frame(eye: THREE.PerspectiveCamera, width: number, height: number) {
     eye.updateMatrixWorld();
     const { x, y } = this.center.copy(this.group.position).project(eye);
+    // With room to move, as the picture may be from the frame before.
     const tall =
-      (this.size * 1.02) / (this.depth * Math.tan((eye.fov * Math.PI) / 360));
+      (this.size * 1.1) / (this.depth * Math.tan((eye.fov * Math.PI) / 360));
     const wide = tall / eye.aspect;
     const clip = THREE.MathUtils.clamp;
     const left = Math.floor((clip(x - wide, -1, 1) / 2 + 0.5) * width);
@@ -216,19 +210,23 @@ export class Portal {
   }
 }
 
-/** Draws the next world into the portal, if one is open, and then the world. */
+/**
+ * Draws the world behind a portal into it, and then the world around the car.
+ * With two portals open they take turns, so it never costs more than one.
+ */
 export class PortalPass extends RenderPass {
   private width = 1;
   private height = 1;
+  private turn: Side = 0;
 
   constructor(
     private readonly world: THREE.Scene,
     private readonly eye: THREE.PerspectiveCamera,
-    private readonly portal: Portal,
+    private readonly portals: [Portal, Portal],
     /** Size of the picture in the portal, compared to the screen. */
     private readonly detail: number,
-    /** Dresses the scene as the next world, or as the current one. */
-    private readonly dress: (next: boolean) => void,
+    /** Dresses the scene as the place behind a portal, or as this one. */
+    private readonly dress: (side?: Side) => void,
   ) {
     super(world, eye);
   }
@@ -236,24 +234,26 @@ export class PortalPass extends RenderPass {
   setSize(width: number, height: number) {
     this.width = Math.floor(width);
     this.height = Math.floor(height);
-    this.portal.picture.setSize(
-      Math.ceil(width * this.detail),
-      Math.ceil(height * this.detail),
-    );
+    for (const { picture } of this.portals)
+      picture.setSize(
+        Math.ceil(width * this.detail),
+        Math.ceil(height * this.detail),
+      );
   }
 
   /** Draws everything once, so the first portal does not stall the game. */
   warm(renderer: THREE.WebGLRenderer, target: THREE.WebGLRenderTarget) {
-    const { group, picture } = this.portal;
     renderer.setRenderTarget(target);
     // Also what is hidden for now, like the effects of the power-ups.
     renderer.compile(this.world, this.eye);
-    renderer.setRenderTarget(picture);
-    renderer.render(this.world, this.eye);
-    group.visible = true;
+    for (const { picture } of this.portals) {
+      renderer.setRenderTarget(picture);
+      renderer.render(this.world, this.eye);
+    }
+    for (const { group } of this.portals) group.visible = true;
     renderer.setRenderTarget(target);
     renderer.render(this.world, this.eye);
-    group.visible = false;
+    for (const { group } of this.portals) group.visible = false;
     renderer.setRenderTarget(null);
   }
 
@@ -264,12 +264,18 @@ export class PortalPass extends RenderPass {
     delta: number,
     masked: boolean,
   ) {
-    if (this.portal.open) this.look(renderer);
+    this.turn = this.turn ? 0 : 1;
+    const other: Side = this.turn ? 0 : 1;
+    const ready = (side: Side) =>
+      this.portals[side].clear && this.portals[side].group.visible;
+    if (ready(this.turn)) this.look(renderer, this.turn);
+    else if (ready(other)) this.look(renderer, other);
     super.render(renderer, writeBuffer, readBuffer, delta, masked);
   }
 
-  private look(renderer: THREE.WebGLRenderer) {
-    const { eye, world, portal } = this;
+  private look(renderer: THREE.WebGLRenderer, side: Side) {
+    const { eye, world, portals } = this;
+    const portal = portals[side];
     const { near, aspect } = eye;
     if (!portal.frame(eye, this.width, this.height)) return;
     // Everything nearer than the opening belongs to this side of it.
@@ -284,12 +290,13 @@ export class PortalPass extends RenderPass {
     const { autoUpdate } = shadowMap;
     // The shadows of the last frame will do.
     shadowMap.autoUpdate = false;
-    portal.group.visible = false;
-    this.dress(true);
+    const shown = portals.map(({ group }) => group.visible);
+    for (const { group } of portals) group.visible = false;
+    this.dress(side);
     renderer.setRenderTarget(portal.picture);
     renderer.render(world, eye);
-    this.dress(false);
-    portal.group.visible = true;
+    this.dress();
+    portals.forEach(({ group }, i) => (group.visible = shown[i]));
     shadowMap.autoUpdate = autoUpdate;
     Object.assign(fog, clear);
     eye.near = near;

@@ -13,9 +13,15 @@ interface Tip {
 const tips: Tip[] = [
   {
     id: "smash",
-    text: "Drive into palms. Each one buys you time",
+    text: "Drive into trees. Each one buys you time",
     show: () => true,
     done: (hud) => hud.hits >= 2,
+  },
+  {
+    id: "portal",
+    text: "Steer left or right. The red portal is harder and pays more",
+    show: (hud) => hud.resting,
+    done: (hud) => hud.world > 1,
   },
   {
     id: "boss",
@@ -31,13 +37,13 @@ const tips: Tip[] = [
   },
   {
     id: "chain",
-    text: "Hit the next palm within 4 seconds to build a chain",
+    text: "Hit the next tree within 4 seconds to build a chain",
     show: (hud) => hud.hits >= 2,
     done: (hud) => hud.longest >= 6,
   },
   {
     id: "drift",
-    text: "Turn while smashing a palm to score double",
+    text: "Turn while smashing a tree to score double",
     show: (hud) => hud.hits >= 8,
     done: (hud) => hud.drifts >= 2,
   },

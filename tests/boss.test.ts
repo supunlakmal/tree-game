@@ -1,40 +1,46 @@
 import { test } from "node:test";
 import { strict as assert } from "node:assert";
 import { Round } from "../lib/game/arcade";
-import { levelAt } from "../lib/game/levels";
+import { planWorld } from "../lib/game/levels";
 
-function fight(level = 5) {
-  const r = new Round();
-  r.level = level;
-  r.rules = levelAt(level);
+const plan = (world: number) =>
+  planWorld(world, { seed: 3, rule: "classic", hard: false })[2];
+
+function fight(world = 2) {
+  const r = new Round(3);
+  r.world = world;
+  r.level = world * 3;
+  r.levels = planWorld(world, { seed: 3, rule: "classic", hard: false });
+  r.rules = r.levels[2];
+  r.tick(20);
   return r;
 }
-test("bosses need 3 hits, then one more each time up to 6", () => {
+test("every second world ends with a boss, and they take turns", () => {
   assert.deepEqual(
-    [5, 10, 15, 20, 25, 50].map((n) => levelAt(n).goal.target),
-    [3, 4, 5, 6, 6, 6],
+    [2, 4, 6, 8].map((n) => plan(n).goal.boss),
+    ["charger", "bomber", "twins", "charger"],
   );
+  for (const n of [1, 3, 5]) assert.equal(plan(n).goal.boss, undefined);
 });
-test("the goals between bosses still take turns", () => {
-  assert.deepEqual(
-    [6, 7, 8, 9, 11, 12, 13, 14].map((n) => levelAt(n).goal.kind),
-    ["gold", "chain", "palms", "drift", "wreck", "gold", "chain", "palms"],
-  );
+test("bosses take 3 to 6 hits, and twins share them evenly", () => {
+  for (let n = 2; n <= 40; n += 2) {
+    const { target, boss } = plan(n).goal;
+    assert.ok(target >= 3 && target <= 6);
+    if (boss === "twins") assert.equal(target % 2, 0);
+  }
 });
-test("a protected hit damages the boss and opens a safe period", () => {
+test("a protected hit damages the boss and pays time", () => {
   const r = fight();
   r.pickup("Shield");
   assert.equal(r.strikeBoss(), true);
   assert.equal(r.progress, 1);
-  assert.equal(r.time, 64);
-  assert.equal(r.bossSafe, 2.5);
+  assert.equal(r.time, 44);
 });
 test("an unprotected hit costs time and does no damage", () => {
   const r = fight();
   assert.equal(r.strikeBoss(), false);
   assert.equal(r.progress, 0);
-  assert.equal(r.time, 56);
-  assert.ok(r.bossSafe > r.elapsed);
+  assert.equal(r.time, 36);
 });
 test("wrecking ordinary patrols does not hurt the boss", () => {
   const r = fight();
@@ -42,14 +48,21 @@ test("wrecking ordinary patrols does not hurt the boss", () => {
   r.crash();
   assert.equal(r.progress, 0);
 });
-test("beating the boss pays the level and boss rewards once", () => {
+test("beating the boss clears the world and pays once", () => {
   const r = fight();
   r.pickup("Shield");
-  for (let i = 0; i < 3; i++) r.strikeBoss();
-  assert.equal(r.level, 6);
-  assert.equal(r.score, 5000 + 5000);
-  assert.equal(r.coins, 25 + 10);
-  assert.equal(r.time, 60 + 3 * 4 + 10);
+  for (let i = 0; i < 9; i++) if (!r.resting) r.strikeBoss();
+  assert.equal(r.resting, true);
   assert.equal(r.wrecks, 1);
-  assert.equal(r.progress, 0);
+  assert.equal(r.visits.length, 1);
+  assert.ok(r.score >= 5000 + 6000);
+  assert.equal(r.coins, 25 + 5 + 6);
+});
+test("a mine costs three seconds unless shielded", () => {
+  const r = fight();
+  assert.equal(r.mine(), true);
+  assert.equal(r.time, 37);
+  r.pickup("Shield");
+  assert.equal(r.mine(), false);
+  assert.equal(r.time, 37);
 });

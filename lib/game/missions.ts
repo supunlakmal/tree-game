@@ -25,22 +25,22 @@ const coins = [20, 40, 80];
 // Easy, medium and hard pools. One mission comes from each.
 const pools: [keyof RunStats, number, string][][] = [
   [
-    ["hits", 30, "Smash 30 palms"],
-    ["drifts", 10, "Drift into 10 palms"],
+    ["hits", 30, "Smash 30 trees"],
+    ["drifts", 10, "Drift into 10 trees"],
     ["jumps", 1, "Land a perfect jump"],
-    ["level", 3, "Reach Level 3"],
+    ["level", 4, "Reach World 2"],
   ],
   [
-    ["gold", 5, "Smash 5 gold palms"],
+    ["gold", 5, "Smash 5 gold trees"],
     ["wrecks", 3, "Wreck 3 patrols"],
-    ["longest", 15, "Chain 15 palms"],
-    ["level", 6, "Reach Level 6"],
+    ["longest", 15, "Chain 15 trees"],
+    ["level", 7, "Reach World 3"],
   ],
   [
-    ["score", 100000, "Score 100,000 in one run"],
+    ["score", 200000, "Score 200,000 in one run"],
     ["wrecks", 8, "Wreck 8 patrols"],
-    ["hits", 250, "Smash 250 palms"],
-    ["longest", 25, "Chain 25 palms"],
+    ["hits", 250, "Smash 250 trees"],
+    ["longest", 25, "Chain 25 trees"],
   ],
 ];
 // These keep the day's best run; everything else adds up over the day.

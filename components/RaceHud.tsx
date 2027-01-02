@@ -1,10 +1,15 @@
 import type { Hud } from "@/lib/game/arcade";
 import { GAME_DURATION_SECONDS } from "@/lib/game/config";
-import { isPower } from "@/lib/game/arcade";
+import { STAR_CHAIN, isPower } from "@/lib/game/arcade";
 import { PowerIcon } from "./PowerIcon";
 import { Ticker } from "./Ticker";
 import { Tips } from "./Tips";
-import { levelAt } from "@/lib/game/levels";
+import { Stars } from "./Stars";
+import { STAGES, planWorld, stageOf } from "@/lib/game/levels";
+import { scenes } from "@/lib/game/scenes";
+import { ruleHints } from "@/lib/game/worldRules";
+
+const first = planWorld(1, { seed: 1, rule: "classic", hard: false })[0];
 
 interface RaceHudProps {
   hud: Hud | null;
@@ -30,9 +35,12 @@ export function RaceHud({
   const time = hud?.time ?? GAME_DURATION_SECONDS;
   const speed = hud?.speed ?? 0;
   const level = hud?.level ?? 1;
-  const goal = hud?.goal ?? levelAt(1).goal;
+  const goal = hud?.goal ?? first.goal;
   const progress = hud?.progress ?? 0;
-  const boss = goal.kind === "boss";
+  const resting = !!hud?.resting;
+  const boss = goal.kind === "boss" && !resting;
+  const visit = resting ? hud?.visits.at(-1) : undefined;
+  const place = scenes[hud?.place ?? 0];
   const boosting = !!hud?.buffs.some((buff) => buff.name === "Nitro");
   const named = hud?.tone === "pickup" ? hud.message.replace("!", "") : "";
   const picked = isPower(named) ? named : undefined;
@@ -100,14 +108,19 @@ export function RaceHud({
       </div>
       <div className={boss ? "goal goal--boss" : "goal"}>
         <div>
-          <small>{boss && "Boss · "}Level {level}</small>
+          <small>
+            {boss && "Boss · "}World {hud?.world ?? 1} · {stageOf(level)}/
+            {STAGES}
+          </small>
           <b>
-            {boss
+            {resting
+              ? "Cleared"
+              : boss
               ? goal.target - progress + " left"
               : progress + "/" + goal.target}
           </b>
         </div>
-        {goal.label}
+        {resting ? "Steer to choose a portal" : goal.label}
         <i
           key={level}
           style={{
@@ -124,20 +137,52 @@ export function RaceHud({
           key={"level" + level} role="status"
         >
           <b>{boss ? "Boss" : "Level " + level}</b>
-          +{levelAt(level - 1).bonusSeconds}s · {goal.label}
+          {goal.label}
         </div>
       )}
-      {hud?.arrival && !hud.banner && (
-        <div className="arrival" role="status">
-          <small>Now entering</small>
-          {hud.arrival}
+      {hud?.arrival && (
+        <div className="arrival" role="status" key={"world" + hud.world}>
+          <small>{hud.hard ? "Hard world · points ×1.5" : "Now entering"}</small>
+          {place.place}
+          <em>{ruleHints[place.rule]}</em>
+        </div>
+      )}
+      {visit && (
+        <div className="cleared" role="status">
+          <b>{place.place} cleared</b>
+          <Stars count={visit.stars} />
+          <ul>
+            <li className={visit.fast ? "got" : ""}>Fast</li>
+            <li className={visit.chain ? "got" : ""}>Chain {STAR_CHAIN}</li>
+            <li className={visit.clean ? "got" : ""}>No crash</li>
+          </ul>
+        </div>
+      )}
+      {!!hud?.doors.length && (
+        <div className="doors">
+          {hud.doors.map((door, side) => (
+            <div
+              key={door.place}
+              className={
+                (door.chosen ? "chosen" : "") + (door.hard ? " hard" : "")
+              }
+            >
+              <small>
+                {side ? "" : "◀ "}
+                {door.hard ? "Hard" : "Normal"}
+                {side ? " ▶" : ""}
+              </small>
+              <b>{scenes[door.place].place}</b>
+              {door.hard ? "Points ×1.5 · coins ×2" : ruleHints[scenes[door.place].rule]}
+            </div>
+          ))}
         </div>
       )}
       {hud && (
         <div className="telemetry">
           <div>
             {replay ? "Replay · " : ""}
-            {hud.hits} palms · ◉ {hud.coins}
+            {hud.hits} trees · ◉ {hud.coins}
           </div>
           {hud.chain > 0 && (
             <div className="gauge gauge--chain">
@@ -184,7 +229,7 @@ export function RaceHud({
         })}
       </div>
       {hud && !replay && <Tips hud={hud} />}
-      {hud?.message && (
+      {hud?.message && !visit && (
         <div
           className={
             "point point--" +

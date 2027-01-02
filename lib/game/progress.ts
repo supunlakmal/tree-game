@@ -5,23 +5,42 @@ import {
   upgradeProfile,
   worlds,
   type Profile,
+  type Visit,
 } from "./arcade";
+import { SEASON } from "./config";
 import { applyRun, type RunStats } from "./missions";
+import { scenes } from "./scenes";
+
+/** Coins for every star a place did not have yet. */
+const STAR_COINS = 10;
+
+function addStars(saved: number[] | undefined, visits: Visit[]) {
+  const stars = scenes.map((_, i) => saved?.[i] ?? 0);
+  let gained = 0;
+  for (const { place, stars: earned } of visits) {
+    gained += Math.max(0, earned - stars[place]);
+    stars[place] = Math.max(stars[place], earned);
+  }
+  return { stars, gained };
+}
 
 /** Adds a finished run to a profile. The browser and server share this. */
 export function settleRun(
-  driver: Profile,
-  run: RunStats & { coins: number },
+  saved: Profile,
+  run: RunStats & { coins: number; visits?: Visit[] },
   date: string,
 ) {
+  const driver = upgradeProfile(saved);
+  const { stars, gained } = addStars(driver.stars, run.visits ?? []);
   const daily = applyRun(driver.missions, date, run);
-  const earned = run.coins + daily.coins;
+  const earned = run.coins + daily.coins + gained * STAR_COINS;
   const profile: Profile = {
     ...driver,
     coins: driver.coins + earned,
     best: Math.max(driver.best, run.score),
     bestLevel: Math.max(driver.bestLevel, run.level),
     missions: daily.state,
+    stars,
   };
   const affordable = [...cars, ...worlds]
     .filter(
@@ -31,7 +50,7 @@ export function settleRun(
         item.cost <= profile.coins,
     )
     .map((item) => item.name);
-  return { profile, earned, missionCoins: daily.coins, affordable };
+  return { profile, earned, missionCoins: daily.coins, newStars: gained, affordable };
 }
 
 const whole = (value: unknown, max: number) =>
@@ -79,8 +98,11 @@ export function importProfile(input: unknown): Profile {
       ...defaultProfile,
       coins,
       owned,
-      best: whole(raw.best, 1e7),
-      bestLevel: whole(raw.bestLevel, 100),
+      best: raw.season === SEASON ? whole(raw.best, 1e7) : 0,
+      bestLevel: raw.season === SEASON ? whole(raw.bestLevel, 200) : 0,
+      stars: scenes.map((_, i) =>
+        Array.isArray(raw.stars) ? whole(raw.stars[i], 3) : 0,
+      ),
     },
     { ...indexes, paint: raw.paint, ghost: raw.ghost },
   );

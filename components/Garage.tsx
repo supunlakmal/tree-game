@@ -13,9 +13,11 @@ import {
   type Profile,
 } from "@/lib/game/arcade";
 import { missionState, today, type MissionState } from "@/lib/game/missions";
-import { worldHints } from "@/lib/game/worldRules";
+import { scenes } from "@/lib/game/scenes";
+import { ruleHints, worldHints } from "@/lib/game/worldRules";
 import { buyOnline, changeDriver, isOnline } from "@/lib/online";
 import { Missions } from "./Missions";
+import { Stars } from "./Stars";
 // Loaded when the garage opens, so the menu itself stays light.
 const Showroom = dynamic(() => import("./Showroom"), {
   ssr: false,
@@ -110,7 +112,7 @@ export default function Garage({ name }: { name: string }) {
         {missions && <Missions state={missions} />}
         {(["car", "world"] as const).map((key) => (
           <div key={key}>
-            <small>{key === "car" ? "Car · top speed" : "World · where you start and how it drives"}</small>
+            <small>{key === "car" ? "Car · top speed" : "World · where you start"}</small>
             <div className="choices">
               {(key === "car" ? cars : worlds).map((item, i) => {
                 const owned = driver.owned.includes(item.name);
@@ -159,6 +161,30 @@ export default function Garage({ name }: { name: string }) {
             </div>
           </div>
         ))}
+        <small>
+          World album · {driver.stars.reduce((sum, n) => sum + n, 0)} of{" "}
+          {scenes.length * 3} stars
+        </small>
+        <ul className="album">
+          {scenes.map(({ place, rule, sky, ground }, i) => (
+            <li key={place} className={driver.stars[i] ? "" : "unseen"}>
+              <i
+                aria-hidden
+                style={{
+                  background:
+                    "linear-gradient(#0000 76%, " +
+                    hex(ground) +
+                    " 76%), linear-gradient(" +
+                    sky.join(",") +
+                    " 76%)",
+                }}
+              />
+              {place}
+              <em>{ruleHints[rule]}</em>
+              <Stars count={driver.stars[i] ?? 0} />
+            </li>
+          ))}
+        </ul>
         <small>Paint</small>
         <div className="swatches">
           {paints.map((paint, i) => (

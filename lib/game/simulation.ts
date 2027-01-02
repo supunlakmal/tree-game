@@ -1,5 +1,8 @@
 import * as THREE from "three";
 import { Round, cars, paints } from "./arcade";
+import { Gate } from "./gate";
+import { scenes } from "./scenes";
+import { Trip } from "./trip";
 import { Car } from "./car";
 import { COLLISION_THRESHOLD } from "./config";
 import type { DustParticleSystem } from "./dustParticleSystem";
@@ -7,16 +10,18 @@ import { Encounters } from "./encounters";
 import { PalmField } from "./environment";
 import { WorldFx } from "./worldFx";
 import { settled } from "./settled";
-import { ICE, MOON } from "./worldRules";
 
 export const controls = [37, 38, 39, 40, 65, 68, 83, 87];
 export const STEP = 1 / 60;
 
 /** Increase when a change to the rules alters the result of a run. */
-export const RULES_VERSION = 1;
+export const RULES_VERSION = 2;
 
 export interface SimulationOptions {
+  /** The world chosen in the garage, where the run starts. */
   world: number;
+  /** Decides the places behind the portals and the goals. */
+  seed: number;
   car: number;
   paint?: number;
   ghost?: number[];
@@ -36,7 +41,10 @@ export class Simulation {
   readonly planet = new THREE.Group();
   readonly keyState: Record<number, boolean> = {};
   readonly inputs: number[] = [];
-  readonly round = new Round();
+  readonly trip: Trip;
+  readonly round: Round;
+  /** Two portals to choose from, once a world is cleared. */
+  gate?: Gate;
   readonly palms: PalmField;
   readonly encounters: Encounters;
   readonly fx: WorldFx;
@@ -46,11 +54,14 @@ export class Simulation {
   private readonly camera: THREE.PerspectiveCamera;
 
   constructor(private readonly options: SimulationOptions) {
-    const { world, car, paint = 0, ghost = [], dust } = options;
+    const { world, car, seed, paint = 0, ghost = [], dust } = options;
+    this.trip = new Trip(world, seed);
+    const { place } = this.trip;
+    this.round = new Round(seed, { place, rule: scenes[place].rule });
     this.camera = options.camera ?? new THREE.PerspectiveCamera();
     this.palms = new PalmField(world);
-    this.fx = new WorldFx(world, this.palms.positions);
-    this.encounters = new Encounters(world === MOON, ghost);
+    this.fx = new WorldFx(this.palms.positions);
+    this.encounters = new Encounters(ghost);
     this.planet.add(this.palms, this.encounters, this.fx);
     this.car = new Car({
       model: car,
@@ -62,7 +73,30 @@ export class Simulation {
       dustEmitter: dust,
     });
     this.car.maxSpeed = cars[car].speed;
-    this.car.ice = world === ICE;
+    this.settleIn();
+  }
+
+  /** Everything drives by the rule of the place from now on. */
+  private settleIn() {
+    const { rule } = this.round;
+    this.car.ice = rule === "ice";
+    this.palms.enrich(rule === "gold");
+    this.fx.enter(rule, this.round);
+    this.encounters.enter(rule);
+  }
+
+  /** Opens the portals once a world is cleared, and takes the car through. */
+  private travel(dt: number) {
+    const { round, trip, car } = this;
+    if (!round.resting) return;
+    this.gate ??= new Gate(car.angle, trip.doors[0].hard ? 1 : 0);
+    if (!this.gate.advance(dt, car.speed * 60, car.angle)) return;
+    trip.enter(this.gate.side);
+    this.gate = undefined;
+    const { place, hard } = trip;
+    round.begin({ place, hard, rule: scenes[place].rule });
+    this.palms.regrow(this.encounters.driver);
+    this.settleIn();
   }
 
   /** Advance one sixtieth of a second. */
@@ -106,7 +140,10 @@ export class Simulation {
     const dt = r.elapsed < this.slow ? STEP * 0.42 : STEP;
     this.car.boost = r.nitro > r.elapsed || r.surgeUntil > r.elapsed;
     this.car.update(dt);
-    this.fx.update(this.planet, this.car, r);
+    if (this.fx.update(this.planet, this.car, r)) {
+      r.bounce();
+      this.encounters.launch(this.car, r);
+    }
     this.windTime += dt;
     result.collision = this.encounters.update(
       this.planet,
@@ -133,6 +170,7 @@ export class Simulation {
       (this.palms.gold || hits >= 3 || !hits)
     )
       this.slow = r.elapsed + 0.19;
+    this.travel(dt);
     return result;
   }
 

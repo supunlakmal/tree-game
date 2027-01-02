@@ -4,11 +4,15 @@ import { Round, type Hud } from "../lib/game/arcade";
 import { TipGuide } from "../lib/game/tips";
 
 const hud = (change: Partial<Hud>) =>
-  ({ ...new Round().hud(), speed: 0, storm: 0, ...change }) as Hud;
+  ({ ...new Round().hud(), speed: 0,
+    storm: 0,
+    arrival: false,
+    doors: [],
+    ...change }) as Hud;
 
 test("tips follow the run and stay learned", () => {
   const guide = new TipGuide([]);
-  assert.match(guide.next(hud({})).text!, /Drive into palms/);
+  assert.match(guide.next(hud({})).text!, /Drive into trees/);
   const chain = guide.next(hud({ hits: 2, elapsed: 3 }));
   assert.match(chain.text!, /chain/);
   assert.deepEqual(chain.learned, ["smash"]);

@@ -1,10 +1,11 @@
 import * as THREE from "three";
 import { Round, powers, Power } from "./arcade";
 import { PLANET_RADIUS as R } from "./config";
-import { BOSS, PATROL_SPEED_STEP } from "./levels";
+import { BOSS, PATROL_SPEED_STEP, type BossKind, type Level } from "./levels";
 import { settled } from "./settled";
 import type { Car } from "./car";
 import { createCoupe, createWheel } from "./coupe";
+import type { Rule } from "./worldRules";
 
 const up = new THREE.Vector3(0, 0, 1);
 function patrol(paint = 0x0b0e14) {
@@ -31,6 +32,39 @@ function patrol(paint = 0x0b0e14) {
   }
   return group;
 }
+
+/** Spiked and glowing, so it reads from far away. */
+function mine() {
+  const group = new THREE.Group();
+  const glow = new THREE.MeshBasicMaterial({
+    color: new THREE.Color(2.6, 0.3, 0.12),
+  });
+  const ball = new THREE.Mesh(new THREE.IcosahedronGeometry(4.2, 1), glow);
+  const spikes = new THREE.Mesh(
+    new THREE.OctahedronGeometry(7, 0),
+    new THREE.MeshStandardMaterial({
+      color: 0x14161b,
+      metalness: 0.7,
+      roughness: 0.4,
+    }),
+  );
+  group.add(ball, spikes);
+  return group;
+}
+
+/** A boss car, and how much of the fight it has left. */
+interface Foe {
+  kind: BossKind;
+  mesh: THREE.Group;
+  placed: boolean;
+  charging: boolean;
+  /** Cannot be hit, or hit the player, before this time. */
+  safe: number;
+  left: number;
+}
+/** Seconds between mines, and how long one stays. */
+const MINE_EVERY = 1.3;
+const MINE_LASTS = 9;
 
 function phantom() {
   const { group } = createCoupe({ paint: 0x69ecff });
@@ -67,15 +101,36 @@ export class Encounters extends THREE.Group {
     ready: 0,
     placed: false,
   }));
-  private patrols = Array.from({ length: 3 }, () => ({
+  private patrols = Array.from({ length: 4 }, () => ({
     mesh: patrol(),
     ready: 0,
     placed: false,
   }));
-  private boss = patrol(0xb3120a);
-  private bossPlaced = false;
-  private fighting = false;
-  private charging = false;
+  private foes: Foe[] = (
+    [
+      ["charger", 0xb3120a, 1.55],
+      ["bomber", 0xc98a12, 1.55],
+      ["twins", 0x6a2bd0, 1.25],
+      ["twins", 0x1490c0, 1.25],
+    ] as const
+  ).map(([kind, paint, size]) => {
+    const mesh = patrol(paint);
+    mesh.scale.setScalar(size);
+    mesh.visible = false;
+    return { kind, mesh, placed: false, charging: false, safe: 0, left: 0 };
+  });
+  private mines = Array.from({ length: 8 }, () => ({
+    mesh: mine(),
+    until: 0,
+  }));
+  private nextMine = 0;
+  private goal?: Level["goal"];
+  private rule: Rule = "classic";
+  /** Until the landing. The height alone is rounded to 0 too early. */
+  private flying = false;
+  /** Seconds in the air and how high, set at take-off. */
+  private air = 0.85;
+  private lift = 24;
   private target = new THREE.Vector3();
   private jumpStart = -10;
   private jumpHeading = 0;
@@ -97,18 +152,13 @@ export class Encounters extends THREE.Group {
   private burstAt = -1;
   private burstCenter = new THREE.Vector3();
 
-  constructor(
-    private moon: boolean,
-    private previous: number[],
-  ) {
+  constructor(private previous: number[]) {
     super();
-    for (const item of [...this.tokens, ...this.patrols]) {
+    for (const item of [...this.tokens, ...this.patrols, ...this.mines]) {
       item.mesh.visible = false;
       this.add(item.mesh);
     }
-    this.boss.scale.setScalar(1.55);
-    this.boss.visible = false;
-    this.add(this.ghost, this.chips, this.boss);
+    this.add(this.ghost, this.chips, ...this.foes.map(({ mesh }) => mesh));
     this.ghost.visible = false;
     this.chips.count = 0;
     this.chips.frustumCulled = false;
@@ -116,7 +166,12 @@ export class Encounters extends THREE.Group {
 
   settle() {
     this.jumpHeading = settled(this.jumpHeading);
-    for (const { mesh } of [...this.tokens, ...this.patrols, { mesh: this.boss }])
+    for (const { mesh } of [
+      ...this.tokens,
+      ...this.patrols,
+      ...this.foes,
+      ...this.mines,
+    ])
       mesh.position.set(
         settled(mesh.position.x, 2 ** 13),
         settled(mesh.position.y, 2 ** 13),
@@ -166,9 +221,52 @@ export class Encounters extends THREE.Group {
 
   private collect(kind: Power, car: Car, round: Round) {
     round.pickup(kind);
-    if (kind === "Ramp") {
-      this.jumpHeading = car.angle;
-      this.jumpStart = round.elapsed;
+    if (kind === "Ramp") this.launch(car, round);
+  }
+
+  /** Throws the car into the air, from a ramp or a bounce pad. */
+  launch(car: Car, round: Round) {
+    const low = this.rule === "jumps";
+    this.air = low ? 1.65 : this.rule === "bounce" ? 1.1 : 0.85;
+    this.lift = low ? 42 : this.rule === "bounce" ? 30 : 24;
+    this.flying = true;
+    this.jumpHeading = car.angle;
+    this.jumpStart = round.elapsed;
+  }
+
+  /** The car arrived in a place with this rule. */
+  enter(rule: Rule) {
+    this.rule = rule;
+    for (const item of [...this.tokens, ...this.patrols]) {
+      item.mesh.visible = item.placed = false;
+      item.ready = Math.max(item.ready, 0.01);
+    }
+  }
+
+  /** Gets everything ready for a new goal. */
+  private prepare(round: Round) {
+    const { goal } = round.rules;
+    const fought = this.goal?.kind === "boss";
+    this.goal = goal;
+    if (fought || goal.kind === "boss")
+      // Bring power-ups close when a fight starts, and spread them out after.
+      for (const token of this.tokens) {
+        token.mesh.visible = token.placed = false;
+        token.ready = Math.max(token.ready, 0.01);
+      }
+    // The power-up that won a fight would otherwise wreck the next patrols
+    // the moment they appear.
+    for (const [i, cop] of this.patrols.entries())
+      if (!cop.placed) cop.ready = round.elapsed + 3 + 2.5 * i;
+    for (const foe of this.foes) {
+      const half = goal.boss === "twins" ? 2 : 1;
+      foe.left = foe.kind === goal.boss ? goal.target / half : 0;
+      foe.mesh.visible = foe.placed = foe.charging = false;
+      foe.safe = 0;
+    }
+    for (const item of this.mines) {
+      item.mesh.visible = false;
+      item.until = 0;
     }
   }
 
@@ -231,23 +329,22 @@ export class Encounters extends THREE.Group {
     return gap;
   }
 
-  private updateBoss(car: Car, round: Round, dt: number) {
-    if (round.rules.goal.kind !== "boss") {
-      this.boss.visible = this.bossPlaced = false;
-      return false;
-    }
-    const wait = round.bossSafe - round.elapsed;
+  private fight(foe: Foe, i: number, car: Car, round: Round, dt: number) {
+    const { mesh } = foe;
+    const wait = foe.safe - round.elapsed;
     const armed = round.protected;
     const charge = armed && wait <= 0;
+    // Twins keep to their own side.
+    const lane = foe.kind === "twins" ? (i % 2 ? 45 : -45) : 0;
     if (
-      !this.bossPlaced ||
-      this.boss.position.distanceToSquared(this.driver) > 420 ** 2 ||
-      (charge && !this.charging)
+      !foe.placed ||
+      mesh.position.distanceToSquared(this.driver) > 420 ** 2 ||
+      (charge && !foe.charging)
     ) {
-      this.place(this.boss, 240, 50 * Math.sin(++this.sequence * 2.4));
-      this.bossPlaced = true;
+      this.place(mesh, 240, lane + 50 * Math.sin(++this.sequence * 2.4));
+      foe.placed = true;
     }
-    this.charging = charge;
+    foe.charging = charge;
     // It leads the way in plain sight, and turns to charge once the player
     // has a power-up. After a hit it is thrown clear first.
     let speed: number = BOSS.speed;
@@ -257,22 +354,56 @@ export class Encounters extends THREE.Group {
       speed = BOSS.leadSpeed;
       this.target
         .addScaledVector(this.ahead, 190)
-        .addScaledVector(this.side, 60 * Math.sin(round.elapsed * 0.8));
+        .addScaledVector(
+          this.side,
+          lane + 60 * Math.sin(round.elapsed * 0.8 + i * 1.5),
+        );
+      if (foe.kind === "bomber") this.drop(mesh, round);
     }
     const gap = this.chase(
-      this.boss,
+      mesh,
       dt * speed,
       round.elapsed,
       R + 6,
       this.target,
     );
-    this.boss.visible = wait <= 0 || Math.floor(round.elapsed * 10) % 2 === 0;
+    mesh.visible = wait <= 0 || Math.floor(round.elapsed * 10) % 2 === 0;
     const reach = round.blast > round.elapsed ? 105 : 25;
     if (!dt || wait > 0 || gap > reach || car.jumpHeight > 12) return false;
+    foe.safe = round.elapsed + BOSS.safe;
     const won = round.strikeBoss();
+    if (won && --foe.left <= 0) mesh.visible = false;
     if (!won) car.speed *= 0.45;
     this.burst(round.elapsed, won ? "wreck" : "crash");
     return true;
+  }
+
+  private drop(from: THREE.Object3D, round: Round) {
+    if (round.elapsed < this.nextMine) return;
+    this.nextMine = round.elapsed + MINE_EVERY;
+    const free = this.mines.find(({ until }) => until <= round.elapsed);
+    if (!free) return;
+    free.until = round.elapsed + MINE_LASTS;
+    free.mesh.position.copy(from.position).setLength(R + 5);
+    free.mesh.visible = true;
+  }
+
+  private sweep(car: Car, round: Round) {
+    let hit = false;
+    for (const item of this.mines) {
+      if (!item.until) continue;
+      const near =
+        item.mesh.position.distanceToSquared(this.driver) < 16 ** 2 &&
+        car.jumpHeight < 9;
+      if (!near && item.until > round.elapsed) continue;
+      item.until = 0;
+      item.mesh.visible = false;
+      if (!near) continue;
+      hit = true;
+      if (round.mine()) car.speed *= 0.6;
+      this.burst(round.elapsed, "crash");
+    }
+    return hit;
   }
 
   update(
@@ -290,33 +421,28 @@ export class Encounters extends THREE.Group {
     this.side.crossVectors(this.driver, this.ahead).normalize();
     this.scatter(round.elapsed);
     if (dt > 0) this.trail(round, car);
-    const boss = round.rules.goal.kind === "boss";
-    if (boss !== this.fighting) {
-      // Bring power-ups close when a fight starts, and spread them out after.
-      this.fighting = boss;
-      for (const token of this.tokens) {
-        token.mesh.visible = token.placed = false;
-        token.ready = Math.max(token.ready, 0.01);
-      }
-    }
+    const { kind: goal } = round.rules.goal;
+    const boss = goal === "boss" && !round.resting;
+    if (round.rules.goal !== this.goal) this.prepare(round);
     for (const [i, token] of this.tokens.entries()) {
       const { mesh, kind } = token;
       if (round.elapsed < token.ready) continue;
       // Only power-ups that can hurt the boss appear during a fight.
       if (boss && (kind === "Magnet" || kind === "Ramp")) continue;
+      const close = boss || (goal === "jump" && kind === "Ramp");
       if (
         !token.placed ||
-        mesh.position.distanceToSquared(this.driver) > (boss ? 230 : 420) ** 2
+        mesh.position.distanceToSquared(this.driver) > (close ? 230 : 420) ** 2
       ) {
         const first = !token.placed && !token.ready;
         this.place(
           mesh,
           first
             ? [167, 315, 198, 315, 370][i]
-            : (boss ? 170 : 290) + 40 * Math.sin(this.sequence),
+            : (close ? 170 : 290) + 40 * Math.sin(this.sequence),
           first
             ? [0, 58, -70, -70, 0][i]
-            : (boss ? 38 : 105) * Math.sin(++this.sequence * 2.4),
+            : (close ? 38 : 105) * Math.sin(++this.sequence * 2.4),
         );
         token.placed = true;
       }
@@ -326,29 +452,41 @@ export class Encounters extends THREE.Group {
         this.collect(kind, car, round);
         mesh.visible = false;
         // Goals that need a power-up should not stall waiting for one.
-        const { kind: goal } = round.rules.goal;
         token.ready =
-          round.elapsed + (goal === "boss" || goal === "wreck" ? 3 : 6);
+          round.elapsed +
+          (goal === "boss" || goal === "wreck"
+            ? 3
+            : goal === "jump" && kind === "Ramp"
+              ? 1
+              : 6);
         token.placed = false;
       }
     }
-    const jump = (round.elapsed - this.jumpStart) / (this.moon ? 1.65 : 0.85);
+    const jump = (round.elapsed - this.jumpStart) / this.air;
     if (jump < 1)
-      car.jumpHeight = 4 * jump * (1 - jump) * (this.moon ? 42 : 24);
-    else if (car.jumpHeight > 0) {
+      car.jumpHeight = 4 * jump * (1 - jump) * this.lift;
+    else if (this.flying) {
+      this.flying = false;
       car.jumpHeight = 0;
-      if (Math.abs(this.jumpHeading - car.angle) < 0.28 && car.speed > 2)
-        // On the moon the distance flown scores, in palm lengths of 20 units.
-        round.land(
-          this.moon ? 100 * Math.round((car.speed * 60 * 1.65) / 20) : 0,
-        );
+      const straight =
+        Math.abs(this.jumpHeading - car.angle) < 0.28 && car.speed > 2;
+      // In low gravity the distance flown scores, in tree lengths of 20 units.
+      const far = this.rule === "jumps" && straight;
+      round.land(
+        far ? 100 * Math.round((car.speed * 60 * this.air) / 20) : 0,
+        straight,
+      );
     }
     round.cops = 0;
     this.nearest = Infinity;
-    let collision = this.updateBoss(car, round, dt);
+    let collision = dt > 0 && this.sweep(car, round);
+    for (const [i, foe] of this.foes.entries())
+      if (boss && foe.left > 0)
+        collision = this.fight(foe, i, car, round, dt) || collision;
+      else foe.mesh.visible = false;
     for (const [i, cop] of this.patrols.entries()) {
       const mesh = cop.mesh;
-      if (i >= round.rules.patrols) {
+      if (round.resting || i >= round.rules.patrols) {
         mesh.visible = cop.placed = false;
         continue;
       }
@@ -357,7 +495,7 @@ export class Encounters extends THREE.Group {
         !cop.placed ||
         mesh.position.distanceToSquared(this.driver) > 390 ** 2
       ) {
-        this.place(mesh, 230 + i * 42, (i === 1 ? -1 : 1) * (65 + i * 18));
+        this.place(mesh, 230 + i * 42, (i % 2 ? -1 : 1) * (65 + i * 18));
         cop.placed = true;
       }
       round.cops++;
@@ -375,7 +513,7 @@ export class Encounters extends THREE.Group {
         const wrecked = round.crash();
         if (!wrecked) car.speed *= 0.45;
         this.burst(round.elapsed, wrecked ? "wreck" : "crash");
-        cop.ready = round.elapsed + 7;
+        cop.ready = round.elapsed + (goal === "wreck" ? 4 : 7);
         cop.placed = false;
         mesh.visible = false;
       }

@@ -46,7 +46,15 @@ export async function POST(request: Request) {
   const result = replayRun(run);
   if (!result) return fail(422, "This run could not be confirmed");
   const fingerprint = createHash("sha256")
-    .update(JSON.stringify([run.world, run.car, run.reduce, packKeys(run.inputs)]))
+    .update(
+      JSON.stringify([
+        run.world,
+        run.car,
+        run.seed,
+        run.reduce,
+        packKeys(run.inputs),
+      ]),
+    )
     .digest("hex");
 
   for (let attempt = 0; attempt < 3; attempt++) {

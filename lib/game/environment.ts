@@ -120,7 +120,10 @@ export class PalmField extends THREE.InstancedMesh {
   private sight = new THREE.Vector3();
   private offset = new THREE.Vector3();
   private tumble = new THREE.Matrix4();
+  /** Still standing. */
   private trees: THREE.Object3D[] = [];
+  private all: THREE.Object3D[] = [];
+  private rich = false;
   private localDriver = new THREE.Vector3();
   private inverse = new THREE.Quaternion();
   private fallScale = new THREE.Vector3();
@@ -215,7 +218,10 @@ export class PalmField extends THREE.InstancedMesh {
         Math.acos(2 * random() - 1),
         random() * 2 * Math.PI,
       );
-      tree.userData.gold = i === 1 || (i >= 5 && random() < 0.075);
+      tree.userData.golden = i === 1 || (i >= 5 && random() < 0.075);
+      // Also gold in places that have twice as many.
+      tree.userData.spare = (i * 37) % 13 === 0;
+      tree.userData.gold = tree.userData.golden;
       if (i < 5)
         normal
           .set(
@@ -242,6 +248,27 @@ export class PalmField extends THREE.InstancedMesh {
       );
       this.trees.push(tree);
     }
+    this.all = [...this.trees];
+  }
+
+  /** Doubles the gold trees, or not. */
+  enrich(rich: boolean) {
+    if (rich === this.rich) return;
+    this.rich = rich;
+    for (const { userData } of this.all)
+      userData.gold = userData.golden || (rich && userData.spare);
+  }
+
+  /** A new place has all its trees again, but none pops up next to the car. */
+  regrow(driver: THREE.Vector3) {
+    const standing = new Set(this.trees);
+    this.trees = this.all.filter(
+      (tree) =>
+        standing.has(tree) ||
+        tree.position.distanceToSquared(driver) > 200 * 200,
+    );
+    const back = new Set(this.trees);
+    this.falling = this.falling.filter(({ tree }) => !back.has(tree));
   }
 
   /** Knock down palms within reach. Runs every simulation step. */

@@ -1,7 +1,9 @@
 import { useEffect, useState } from "react";
-import type { Hud } from "@/lib/game/arcade";
+import { STAR_CHAIN, type Hud } from "@/lib/game/arcade";
 import type { MissionState } from "@/lib/game/missions";
+import { scenes } from "@/lib/game/scenes";
 import { Missions } from "./Missions";
+import { Stars } from "./Stars";
 
 function CountUp({ value }: { value: number }) {
   const [shown, setShown] = useState(0);
@@ -86,7 +88,7 @@ export function RaceResults({
       )}
       <dl className="stats">
         <div>
-          <dt>Palms</dt>
+          <dt>Trees</dt>
           <dd>{hud?.hits ?? 0}</dd>
         </div>
         <div>
@@ -98,23 +100,40 @@ export function RaceResults({
           <dd>{hud?.coins ?? 0}</dd>
         </div>
       </dl>
+      {finished && !!hud?.visits.length && (
+        <ul className="visits" aria-label="Worlds cleared">
+          {hud.visits.map(({ place, stars }, i) => (
+            <li key={i}>
+              {scenes[place].place}
+              <Stars count={stars} />
+            </li>
+          ))}
+        </ul>
+      )}
       {!finished && (
         <>
           <div className="rules">
             <p>
-              Clear the goal for bonus time and the next level. Time rewards
-              shrink as levels rise.
+              Each world has three goals. Clear them all and steer to one of
+              two portals. The red one is harder and pays more.
             </p>
-            <p>Palms +100 · Gold +1,000 · Drift ×2</p>
-            <p>Hit another palm within 4s to chain. Reach 10 for ×5.</p>
+            <p>
+              Trees give time, but the clock holds 60 seconds. Spare time turns
+              into points.
+            </p>
+            <p>Trees +100 · Gold +1,000 · Drift ×2</p>
+            <p>Hit another tree within 4s to chain. Reach 10 for ×5.</p>
             <p>
               Patrol hits cost 4s. Ram them with nitro, shield or blast for
               2,500 pts.
             </p>
-            <p>Every fifth level is a boss. Ram it with a power-up active.</p>
+            <p>Every second world ends with a boss. Ram it with a power-up.</p>
+            <p>
+              Stars: be fast, chain {STAR_CHAIN} trees, do not crash.
+            </p>
             <p>
               Magnet widens your reach. Take a ramp fast and land straight for
-              +5s.
+              +3s.
             </p>
           </div>
           <button className="secondary" aria-pressed={music} onClick={onMusic}>

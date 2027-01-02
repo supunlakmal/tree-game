@@ -9,10 +9,10 @@ import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js"
 import { DriveAudio } from "./DriveAudio";
 import { CAMERA_FOV, PLANET_RADIUS } from "./config";
 import { DustParticleSystem } from "./dustParticleSystem";
-import { stormAt } from "./worldRules";
 import { Backdrop } from "./backdrop";
 import { Portal, PortalPass } from "./portal";
-import { sceneAt, scenes } from "./scenes";
+import { scenes } from "./scenes";
+import type { Side } from "./trip";
 import { PowerEffects, PowerUps } from "./powerups";
 import { Sharpness } from "./sharpness";
 import { Scenery, createLens } from "./visuals";
@@ -25,8 +25,8 @@ export interface GameEngineOptions {
   onHud: (hud: Hud) => void;
   ghost: number[];
   replay?: number[];
-  /** The places of this run, in order. Looks only. */
-  trip: number[];
+  /** Decides the places and goals of the run. */
+  seed: number;
 }
 
 export class GameEngine {
@@ -62,7 +62,7 @@ export class GameEngine {
   /** Counts up between changes, as loading and portals are not normal driving. */
   private calm = -2;
   /** Two slow portals and the rest of the run fades from place to place. */
-  private portals = this.reduce ? 0 : 2;
+  private patience = this.reduce ? 0 : 2;
   private portalTime = 0;
   private portalFrames = 0;
   private sun!: THREE.DirectionalLight;
@@ -84,10 +84,9 @@ export class GameEngine {
   private resizeHandler?: () => void;
   private visualViewportHandler?: () => void;
   private backdrop!: Backdrop;
-  private readonly portal = new Portal();
-  /** The place around the car and when it was reached. */
-  private place = 0;
-  private arrived = 0;
+  private readonly portals: [Portal, Portal] = [new Portal(), new Portal()];
+  /** The world on screen. The camera may be through just before the car is. */
+  private world = 1;
   private animationId?: number;
   private disposed = false;
 
@@ -97,6 +96,7 @@ export class GameEngine {
     this.sim = new Simulation({
       world,
       car,
+      seed: options.seed,
       paint,
       ghost: options.ghost,
       replay: options.replay,
@@ -176,7 +176,8 @@ export class GameEngine {
     });
 
     this.backdrop.dispose();
-    this.portal.dispose();
+    this.portals.forEach((portal) => portal.dispose());
+    this.sim.fx.dispose();
     this.composer.passes.forEach((pass) => pass.dispose());
     this.composer.dispose();
     this.renderer.dispose();
@@ -235,9 +236,12 @@ export class GameEngine {
     this.view = new PortalPass(
       this.scene,
       this.camera,
-      this.portal,
+      this.portals,
       this.phone ? 0.4 : 0.65,
-      (next) => this.backdrop.dress(next),
+      (side) =>
+        this.backdrop.dress(
+          side === undefined ? undefined : this.sim.trip.doors[side].place,
+        ),
     );
     this.composer.addPass(this.view);
     this.composer.addPass(this.bloom);
@@ -287,14 +291,14 @@ export class GameEngine {
   }
 
   private measure(frame: number) {
-    if (this.portal.open) {
+    if (this.portals[0].open) {
       this.calm = -1;
       this.portalTime += frame;
       this.portalFrames++;
       return;
     }
     if (this.portalTime) {
-      if (this.portalFrames / this.portalTime < 40) this.portals--;
+      if (this.portalFrames / this.portalTime < 40) this.patience--;
       this.portalTime = this.portalFrames = 0;
     }
     this.calm += Math.min(frame, 0.25);
@@ -360,7 +364,7 @@ export class GameEngine {
     this.scene.add(this.dustSystem.points);
     const { planet, palms } = this.sim;
     const { world } = this.options.profile;
-    const start = sceneAt(this.options.trip, 1);
+    const start = this.sim.trip.place;
     this.scenery = new Scenery(world, palms.positions, this.phone);
     planet.add(this.scenery);
     this.powerUps = new PowerUps(this.encounters.tokens, this.reduce);
@@ -371,11 +375,10 @@ export class GameEngine {
       this.scene,
       this.renderer,
       rim,
-      { planet, palms, scenery: this.scenery, dust: this.dustSystem, car: this.car },
+      { planet, palms, scenery: this.scenery, dust: this.dustSystem, car: this.car, fx: this.sim.fx },
       start,
       this.phone,
     );
-    this.place = start;
     this.audio.root = scenes[start].root;
     this.sim.palms.onFall = (tree, heading) =>
       this.scenery.shatter(tree, heading, Math.abs(this.car.speed) * 60);
@@ -394,7 +397,7 @@ export class GameEngine {
       .clone()
       .addScaledVector(initialForward, 95);
     this.camera.lookAt(initialLookTarget);
-    this.scene.add(this.portal.group);
+    for (const { group } of this.portals) this.scene.add(group);
     // Before the first drawing, or the colours of the trees would reach the
     // GPU too late and the trees would stay black without shadows.
     this.placePalms();
@@ -489,39 +492,56 @@ export class GameEngine {
       patrol: this.encounters.nearest,
       boss: this.round.rules.goal.kind === "boss",
     });
-    const storm = stormAt(this.options.profile.world, this.round.elapsed);
+    const { storm } = this.sim.fx;
     const fog = this.scene.fog as THREE.Fog;
     fog.near = 75 - 65 * storm;
     fog.far = 460 - 250 * storm;
     this.animateCamera(frame);
-    const { trip } = this.options;
-    const { level } = this.round;
-    this.backdrop.update(
-      frame,
-      sceneAt(trip, level),
-      sceneAt(trip, level + 1),
-      this.camera.position,
-      this.portals > 0,
-    );
-    if (this.backdrop.waiting && !this.portal.open)
-      this.portal.start(this.car.angle, scenes[this.backdrop.beyond].rim);
-    if (this.portal.update(frame, this.car, this.camera)) {
-      this.backdrop.cross();
-      this.pulse = 1.6;
-      this.split = 0.03;
-      this.shake = Math.max(this.shake, 1.6);
-      this.audio.cue({ kind: "portal" });
-    }
-    if (this.backdrop.place !== this.place) {
-      this.place = this.backdrop.place;
-      this.arrived = this.round.elapsed;
-      this.audio.root = scenes[this.place].root;
-    }
+    this.updatePortals(frame);
     this.composer.render(frame);
     // The car eases from the camera position, so the shake must not stick.
     this.camera.position.copy(this.steady);
     this.camera.quaternion.copy(this.steadyTurn);
   };
+
+  private updatePortals(frame: number) {
+    const { gate, trip } = this.sim;
+    const { portals, backdrop } = this;
+    const fades = this.patience <= 0;
+    const arrived = this.world > trip.world;
+    backdrop.update(
+      frame,
+      arrived ? [] : trip.doors.map(({ place }) => place),
+      this.camera.position,
+    );
+    let through = false;
+    if (gate && !arrived)
+      for (const side of [0, 1] as const) {
+        const { place, hard } = trip.doors[side];
+        const portal = portals[side];
+        // Red warns of the hard one.
+        if (!portal.open) portal.start(hard ? 0xff3a1e : 0x58e6ff);
+        portal.clear = !fades && backdrop.has(place);
+        if (portal.update(frame, gate, side, this.car.jumpHeight, this.camera))
+          through = true;
+      }
+    if (through) this.arrive(trip.doors[gate!.side].place);
+    else if (trip.world > this.world) this.arrive(trip.place);
+  }
+
+  /** Shows the new place around the car. */
+  private arrive(place: number) {
+    this.world++;
+    this.portals.forEach((portal) => portal.close());
+    const fade = this.patience <= 0;
+    this.backdrop.cross(place, fade);
+    this.audio.root = scenes[place].root;
+    this.audio.cue({ kind: "portal" });
+    if (this.reduce) return;
+    this.pulse = 1.6;
+    this.split = 0.03;
+    this.shake = Math.max(this.shake, 1.6);
+  }
 
   private animateCamera(frame: number) {
     this.steady.copy(this.camera.position);
@@ -585,6 +605,8 @@ export class GameEngine {
     const pattern: Record<string, number | number[]> = {
       bust: 90,
       burn: 60,
+      mine: 90,
+      mud: 30,
       wreck: [30, 30, 60],
       boss: [30, 30, 60],
       gold: 25,
@@ -600,7 +622,7 @@ export class GameEngine {
       this.vibrate(cue.kind);
       if (cue.kind === "pickup") this.effects.collect(cue.power);
       if (cue.kind === "wreck" || cue.kind === "boss") this.effects.strike();
-      if (cue.kind === "bust" || cue.kind === "burn") {
+      if (["bust", "burn", "mine"].includes(cue.kind)) {
         this.shake = 4;
         this.split = 0.022;
       }
@@ -608,6 +630,7 @@ export class GameEngine {
         this.shake = 3;
         this.split = 0.014;
       }
+      if (cue.kind === "mud") this.shake = Math.max(this.shake, 2);
       if (cue.kind === "gold") this.shake = Math.max(this.shake, 1.4);
       if (cue.kind === "level") this.pulse = 1;
     }
@@ -623,6 +646,7 @@ export class GameEngine {
   private publish() {
     const r = this.round;
     const speed = Math.round(Math.abs(this.car.speed) * 60);
+    const { gate, trip, fx } = this.sim;
     // Ten updates a second keep the gauges smooth without flooding React.
     const key = [
       Math.ceil(r.time),
@@ -630,13 +654,22 @@ export class GameEngine {
       r.chain,
       r.event,
       r.cops,
+      gate?.side,
     ].join("/");
-    const arrival =
-      r.elapsed - this.arrived < 1.9 ? scenes[this.place].place : "";
     if (key !== this.lastHud) {
       this.lastHud = key;
-      const storm = stormAt(this.options.profile.world, r.elapsed);
-      this.options.onHud({ ...r.hud(), speed, storm, arrival });
+      this.options.onHud({
+        ...r.hud(),
+        speed,
+        storm: fx.storm,
+        arrival: !r.resting && r.elapsed - r.worldStart < 2.6,
+        doors: gate
+          ? trip.doors.map((door, side) => ({
+              ...door,
+              chosen: gate.side === (side as Side),
+            }))
+          : [],
+      });
     }
   }
 }

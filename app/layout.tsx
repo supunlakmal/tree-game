@@ -4,7 +4,7 @@ import UiSounds from "@/components/UiSounds";
 export const metadata = {
   title: "Palmageddon",
   description:
-    "Smash palms, dodge patrols and keep the clock alive on six tiny planets.",
+    "Smash trees, dodge patrols and choose your way through twenty tiny worlds.",
 };
 
 export default function RootLayout({

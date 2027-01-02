@@ -41,9 +41,9 @@ export default function Home() {
           <em>ageddon</em>
         </h1>
         <p>
-          Smash palms. Escape the cops.
+          Smash trees. Escape the cops.
           <br />
-          <strong>Palms buy time. Clear goals to level up.</strong>
+          <strong>Trees buy time. Clear three goals to open the portals.</strong>
         </p>
         <UsernameForm />
       </section>

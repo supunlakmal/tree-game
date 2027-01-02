@@ -11,4 +11,4 @@ export const CAMERA_FOV = 62;
 export const COLLISION_THRESHOLD = 16;
 
 /** Scores from different seasons are never ranked together. */
-export const SEASON = 1;
+export const SEASON = 2;

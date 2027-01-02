@@ -1,8 +1,8 @@
 import { worlds } from "./arcade";
 import type { Tree } from "./trees";
+import type { Rule } from "./worldRules";
 
-// Scenes are looks only. The chosen world still decides how the car drives, so
-// changing the view mid-run never changes a score or a replay.
+// What a place looks like, and the one rule that makes it drive differently.
 export interface Scene {
   place: string;
   /** Overhead to horizon. */
@@ -31,6 +31,8 @@ export interface Scene {
   /** Two places of one family never follow each other. */
   family: Family;
   outfit: Outfit;
+  /** How it drives. */
+  rule: Rule;
 }
 type Family = "night" | "bright" | "sand" | "cold" | "red";
 
@@ -45,7 +47,7 @@ export interface Outfit {
   pattern?: "lines" | "frost" | "cracks" | "dust";
 }
 
-type Style = "family" | "outfit";
+type Style = "family" | "outfit" | "rule";
 
 const covers: Omit<
   Scene,
@@ -360,6 +362,29 @@ const places: Omit<Scene, Style>[] = [
   },
 ];
 
+const rules: Rule[] = [
+  "classic",
+  "pads",
+  "storm",
+  "ice",
+  "lava",
+  "jumps",
+  "pads",
+  "storm",
+  "classic",
+  "classic",
+  "bounce",
+  "wind",
+  "wind",
+  "storm",
+  "mud",
+  "gold",
+  "jumps",
+  "wind",
+  "pads",
+  "ice",
+];
+
 const styles: Pick<Scene, Style>[] = [
   ["red", 0xff6a2a, 0x0a0b0e, 0x8b9099, 0.35],
   ["night", 0x3ff0ff, 0xff4fd0, 0x5a3f9a, 1, "lines"],
@@ -381,8 +406,9 @@ const styles: Pick<Scene, Style>[] = [
   ["red", 0xb8683e, 0xffa63a, 0xa8683a, 0.15, "dust"],
   ["sand", 0xa8ff2a, 0x14180f, 0x4a5240, 1, "lines"],
   ["cold", 0xd8f0ff, 0x3affc0, 0xa8c8e0, 0.7, "frost"],
-].map(([family, accent, stripe, wheel, glow, pattern]) => ({
+].map(([family, accent, stripe, wheel, glow, pattern], i) => ({
   family,
+  rule: rules[i],
   outfit: { accent, stripe, wheel, glow, pattern },
 })) as Pick<Scene, Style>[];
 
@@ -390,50 +416,3 @@ export const scenes: Scene[] = places.map((place, i) => ({
   ...place,
   ...styles[i],
 }));
-
-/**
- * The places of one run, in order. The classic world starts anywhere. A world
- * with its own way of driving starts at home, so the look fits. The same seed
- * always gives the same trip.
- */
-export function planTrip(world: number, seed: number) {
-  let state = (Math.abs(Math.floor(seed)) % 2147483646) + 1;
-  const pick = (n: number) => {
-    state = (state * 48271) % 2147483647;
-    return state % n;
-  };
-  for (;;) {
-    const left = scenes.map((_, i) => i);
-    const trip = left.splice(world || pick(left.length), 1);
-    while (left.length) {
-      const { family } = scenes[trip[trip.length - 1]];
-      const fits = left.filter((i) => scenes[i].family !== family);
-      if (!fits.length) break;
-      const next = fits[pick(fits.length)];
-      left.splice(left.indexOf(next), 1);
-      trip.push(next);
-    }
-    // After the last place the trip starts over, so those two must differ too.
-    if (!left.length && scenes[trip[0]].family !== scenes[trip[trip.length - 1]].family)
-      return trip;
-  }
-}
-
-const LAST = "palmageddon-start";
-
-/** A trip for a new run that does not start where the last one did. */
-export function newTrip(world: number) {
-  let trip = planTrip(world, Math.random() * 2 ** 31);
-  try {
-    while (!world && trip[0] === Number(localStorage.getItem(LAST) ?? -1))
-      trip = planTrip(world, Math.random() * 2 ** 31);
-    localStorage.setItem(LAST, String(trip[0]));
-  } catch {
-    // Without storage the same place may come twice.
-  }
-  return trip;
-}
-
-/** The place shown at a level. */
-export const sceneAt = (trip: number[], level: number) =>
-  trip.at((level - 1) % trip.length)!;
