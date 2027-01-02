@@ -103,6 +103,8 @@ const MARKS = 420;
 export class Scenery extends THREE.Group {
   private readonly cover: ReturnType<typeof groundCover>;
   private palm = 1;
+  private readonly bark = new THREE.Color();
+  private readonly leaf = new THREE.Color();
   private readonly chunks: THREE.InstancedMesh;
   private readonly pieces = Array.from({ length: CHUNKS }, () => ({
     position: new THREE.Vector3(),
@@ -172,7 +174,9 @@ export class Scenery extends THREE.Group {
     }
   }
 
-  recolor({ rocks, plants, skid, palm, bare }: Palette) {
+  recolor({ rocks, plants, skid, palm, bare, bark, leaf }: Palette) {
+    this.bark.copy(bark);
+    this.leaf.copy(leaf);
     this.cover.plants.visible = !bare;
     this.cover.rocks.color.copy(rocks);
     this.cover.plants.color.copy(plants);
@@ -208,8 +212,10 @@ export class Scenery extends THREE.Group {
       );
       piece.life = 1.1 + Math.random() * 0.9;
       this.color
-        .set(gold ? 0xffb52e : leaf ? 0x4d7a3c : i % 2 ? 0x8a6346 : 0xb98a5e)
-        .multiplyScalar(gold ? 1.6 : 0.5 + this.palm * 0.6);
+        .set(gold ? 0xffb52e : leaf ? this.leaf : this.bark)
+        .multiplyScalar(
+          gold ? 1.6 : (0.5 + this.palm * 0.6) * (leaf || i % 2 ? 1 : 1.5),
+        );
       this.chunks.setColorAt(index, this.color);
     }
     this.chunks.instanceColor!.needsUpdate = true;

@@ -9,6 +9,7 @@ import {
   createMoonTexture,
 } from "./noise";
 import { scenes } from "./scenes";
+import { createTree, type Tree } from "./trees";
 import { SKY } from "./sky";
 
 export function createPlanetSurface(color: number) {
@@ -75,137 +76,23 @@ export function createSkyDome(map: THREE.Texture, hasMoon: boolean) {
   return dome;
 }
 
-// A slim curved trunk and feathered fronds, all swept downwind along +x.
-function palmGeometry() {
-  const vertices: number[] = [];
-  const colors: number[] = [];
-  const tint = new THREE.Color();
-  function triangle(
-    a: THREE.Vector3,
-    b: THREE.Vector3,
-    c: THREE.Vector3,
-    color: number,
-    /** Colour of the last corner, for leaves that fade towards the tip. */
-    end = color,
-  ) {
-    for (const p of [a, b, c]) {
-      tint.set(p === c ? end : color);
-      vertices.push(p.x, p.y, p.z);
-      colors.push(tint.r, tint.g, tint.b);
-    }
-  }
-  const lean = (t: number) => 9 * t * t;
-  function trunk(i: number, j: number) {
-    const t = i / 12;
-    // Old leaf scars leave a ridge at every second ring; the foot is swollen.
-    const r = 1.7 - t * 0.9 + (i % 2) * 0.2 + (i ? 0 : 0.85);
-    const angle = (j * Math.PI) / 4;
-    return new THREE.Vector3(
-      r * Math.cos(angle) + lean(t),
-      r * Math.sin(angle),
-      t * 44 - 1.5,
-    );
-  }
-  for (let i = 0; i < 12; i++)
-    for (let j = 0; j < 8; j++) {
-      const a = trunk(i, j);
-      const c = trunk(i + 1, j + 1);
-      const shades = i % 2 ? [0x8a6a53, 0x755643] : [0x543c2f, 0x4a342a];
-      const bark = i < 1 ? 0x3d2c24 : shades[j % 2];
-      triangle(a, trunk(i, j + 1), c, bark);
-      triangle(a, c, trunk(i + 1, j), bark);
-    }
-
-  const crown = new THREE.Vector3(lean(1), 0, 42);
-  const steps = 15;
-  const spine = new THREE.Vector3();
-  const next = new THREE.Vector3();
-  const tangent = new THREE.Vector3();
-  const across = new THREE.Vector3();
-  for (let i = 0; i < 17; i++) {
-    const angle = i * 2.4;
-    const reach = 23 - (i % 4) * 1.8;
-    // The oldest fronds hang lowest and have dried out.
-    const dry = i < 4;
-    const rise = dry ? i * 0.9 - 2 : 4 + i * 1.05;
-    const facing = Math.cos(angle);
-    // Upwind fronds are blown back over the crown; downwind ones stretch out.
-    const point = (t: number, target: THREE.Vector3) =>
-      target.set(
-        crown.x + facing * reach * t * (1 - 0.35 * t) + 15 * t * t,
-        crown.y + Math.sin(angle) * reach * t * (1 - 0.3 * t),
-        crown.z + rise * t - (13 + rise * 0.35) * t * t,
-      );
-    const color = dry
-      ? [0x7d6238, 0x8a6b3c, 0x6b5530, 0x75683a][i]
-      : [0x35603f, 0x467044, 0x5d7d45, 0x2f5639][i % 4];
-    const tipColor = dry ? 0xa5854f : [0x5f8a4c, 0x7b9450, 0x93a056, 0x527d48][i % 4];
-    for (let j = 0; j < steps; j++) {
-      const t = j / steps;
-      point(t, spine);
-      point((j + 1) / steps, next);
-      tangent.subVectors(next, spine);
-      const gap = tangent.length();
-      tangent.normalize();
-      across.set(-tangent.y, tangent.x, 0).normalize();
-      const length = 8.6 * Math.sin(Math.PI * Math.min(1, t * 0.86 + 0.13));
-      for (const side of [-1, 1]) {
-        const tip = spine
-          .clone()
-          .addScaledVector(across, side * length * 0.62)
-          .addScaledVector(tangent, length * 0.62);
-        tip.x += length * 0.26;
-        tip.z -= length * 0.44;
-        const root = spine.clone().addScaledVector(tangent, gap * 1.15);
-        triangle(spine.clone(), root, tip, color, tipColor);
-      }
-      const rib = new THREE.Vector3(0, 0, 0.3 * (1 - t));
-      triangle(
-        spine.clone().sub(rib),
-        next.clone(),
-        spine.clone().add(rib),
-        0x59623e,
-      );
-    }
-  }
-  // Coconuts tucked under the crown.
-  for (let i = 0; i < 4; i++) {
-    const nut = new THREE.OctahedronGeometry(1.15, 0);
-    nut.translate(
-      crown.x + Math.cos(i * 1.7) * 1.7,
-      Math.sin(i * 1.7) * 1.7,
-      crown.z - 1.4 - (i % 2) * 0.7,
-    );
-    const { position } = nut.attributes;
-    const corner = (k: number) =>
-      new THREE.Vector3().fromBufferAttribute(position, k);
-    for (let k = 0; k < position.count; k += 3)
-      triangle(corner(k), corner(k + 1), corner(k + 2), 0x5b3a22, 0x7a4f2c);
-    nut.dispose();
-  }
-  const geometry = new THREE.BufferGeometry();
-  geometry.setAttribute(
-    "position",
-    new THREE.Float32BufferAttribute(vertices, 3),
-  );
-  geometry.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3));
-  geometry.computeVertexNormals();
-  // Round off the trunk, whose triangles come first.
-  const { normal, position } = geometry.attributes;
-  const radial = new THREE.Vector3();
-  for (let i = 0; i < 12 * 8 * 6; i++) {
-    const t = (position.getZ(i) + 1.5) / 44;
-    radial.set(position.getX(i) - lean(t), position.getY(i), 0).normalize();
-    normal.setXYZ(i, radial.x, radial.y, radial.z);
-  }
-  return geometry;
-}
-
 const up = new THREE.Vector3(0, 0, 1);
 const windAxis = new THREE.Vector3(-1, 0, 0);
 const wind = new THREE.Vector3();
 const side = new THREE.Vector3();
 const basis = new THREE.Matrix4();
+/** Stiff trees sway less than palms. */
+const bends: Partial<Record<Tree, number>> = {
+  cactus: 0.12,
+  crystal: 0,
+  burnt: 0.15,
+  neon: 0.4,
+  fir: 0.35,
+  snowy: 0.3,
+  city: 0.3,
+  alien: 0.6,
+};
+
 export class PalmField extends THREE.InstancedMesh {
   private falling: {
     tree: THREE.Object3D;
@@ -239,12 +126,30 @@ export class PalmField extends THREE.InstancedMesh {
     // Gold has to stand out even in the darkest places.
     this.shine.value = 0.8 / ambient;
   }
+  private readonly shapes = new Map<Tree, THREE.BufferGeometry>();
+  /** How far the wind bends the trees of this place. */
+  private bend = 1;
+  /** Builds a kind of tree ahead of time. */
+  shape(kind: Tree) {
+    const shape = this.shapes.get(kind) ?? createTree(kind);
+    this.shapes.set(kind, shape);
+    return shape;
+  }
+  /** Same trees in the same spots, but another kind. Looks only. */
+  plant(kind: Tree) {
+    this.geometry = this.shape(kind);
+    this.bend = bends[kind] ?? 1;
+  }
+  dispose() {
+    this.shapes.forEach((shape) => shape.dispose());
+    return super.dispose();
+  }
   private colorOf(tree: THREE.Object3D) {
     return tree.userData.gold ? this.goldColor : tree.userData.tint;
   }
   constructor(world: number) {
     super(
-      palmGeometry(),
+      createTree("palm"),
       new THREE.MeshLambertMaterial({
         vertexColors: true,
         side: THREE.DoubleSide,
@@ -269,6 +174,7 @@ export class PalmField extends THREE.InstancedMesh {
         );
     };
     this.light(scenes[world].palm, scenes[world].ambient);
+    this.shapes.set("palm", this.geometry);
     this.castShadow = true;
     this.frustumCulled = false;
     this.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
@@ -346,7 +252,8 @@ export class PalmField extends THREE.InstancedMesh {
         continue;
       const phase = time * 1.5 + tree.position.x * 0.02;
       this.sway.makeRotationY(
-        0.05 + 0.045 * Math.sin(phase) + 0.018 * Math.sin(phase * 3.7),
+        (0.05 + 0.045 * Math.sin(phase) + 0.018 * Math.sin(phase * 3.7)) *
+          this.bend,
       );
       this.setColorAt(this.count, this.colorOf(tree));
       this.setMatrixAt(

@@ -4,6 +4,7 @@ import type { DustParticleSystem } from "./dustParticleSystem";
 import { createPlanetSurface, createSkyDome, type PalmField } from "./environment";
 import { scenes } from "./scenes";
 import { SKY_SIZE, paintSky, surface } from "./sky";
+import type { Tree } from "./trees";
 import type { Scenery } from "./visuals";
 
 const FADE_SECONDS = 2.4;
@@ -11,13 +12,14 @@ const GLOW = 1.5;
 /** Milliseconds per frame for painting when there is no worker. */
 const BUDGET = 3;
 
-const tones = ["ground", "rim", "fog", "plants", "rocks", "dust", "skid"] as const;
+const tones = ["ground", "rim", "fog", "plants", "rocks", "dust", "skid", "bark", "leaf"] as const;
 type Tones = Record<(typeof tones)[number], THREE.Color>;
 export type Palette = Tones & {
   ambient: number;
   palm: number;
   /** Nothing grows here. */
   bare: boolean;
+  tree: Tree;
 };
 
 function paletteOf(index: number): Palette {
@@ -27,8 +29,8 @@ function paletteOf(index: number): Palette {
   ) as Tones;
   // Where nothing grows, plants fade into the ground before they are hidden.
   if (!scene.plants) colors.plants.copy(colors.ground);
-  const { ambient, palm } = scene;
-  return { ...colors, ambient, palm, bare: !scene.plants };
+  const { ambient, palm, tree } = scene;
+  return { ...colors, ambient, palm, tree, bare: !scene.plants };
 }
 
 function skyTexture(image: HTMLCanvasElement | OffscreenCanvas) {
@@ -228,6 +230,7 @@ export class Backdrop {
   }
 
   private build(index: number, map: THREE.Texture): View {
+    this.parts.palms.shape(scenes[index].tree);
     const dome = createSkyDome(map, scenes[index].moon);
     const surroundings = new THREE.Scene();
     surroundings.add(dome);
@@ -285,6 +288,7 @@ export class Backdrop {
     this.mixed.ambient = THREE.MathUtils.lerp(from.ambient, to.ambient, t);
     this.mixed.palm = THREE.MathUtils.lerp(from.palm, to.palm, t);
     this.mixed.bare = t < 1 ? from.bare && to.bare : to.bare;
+    this.mixed.tree = t < 0.5 ? from.tree : to.tree;
     this.layer(next, 0, t);
     // Reflections cannot be mixed, so they dim, swap and come back.
     this.scene.environmentIntensity = GLOW * (0.25 + 0.75 * Math.abs(1 - 2 * t));
@@ -301,6 +305,7 @@ export class Backdrop {
     this.sky.groundColor.copy(colors.rim);
     this.sky.intensity = colors.ambient;
     parts.palms.light(colors.palm, colors.ambient);
+    parts.palms.plant(colors.tree);
     parts.scenery.recolor(colors);
     parts.dust.points.material.uniforms.uColor.value.copy(colors.dust);
   }
