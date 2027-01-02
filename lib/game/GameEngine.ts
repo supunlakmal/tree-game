@@ -13,7 +13,10 @@ import { stormAt } from "./worldRules";
 import { Backdrop } from "./backdrop";
 import { Portal, PortalPass } from "./portal";
 import { sceneAt, scenes } from "./scenes";
+import { Sharpness } from "./sharpness";
 import { Scenery, createLens } from "./visuals";
+
+const SHARPNESS = "palmageddon-sharpness";
 
 export interface GameEngineOptions {
   container: HTMLDivElement;
@@ -35,6 +38,7 @@ export class GameEngine {
     powerPreference: "high-performance",
   });
   private composer!: EffectComposer;
+  private view!: PortalPass;
   private bloom!: UnrealBloomPass;
   private lens!: ReturnType<typeof createLens>;
   private scenery!: Scenery;
@@ -45,11 +49,18 @@ export class GameEngine {
   private lastHud = "";
   readonly reduce = window.matchMedia("(prefers-reduced-motion: reduce)")
     .matches;
-  private frameTime = 0;
-  private frames = 0;
   // Phones start lighter and may still step down further.
   private readonly phone = window.matchMedia("(pointer: coarse)").matches;
-  private quality = this.phone ? 0.85 : 1;
+  private readonly sharpness = new Sharpness(
+    Number(localStorage.getItem(SHARPNESS)) || (this.phone ? 0.85 : 1),
+  );
+  /** Counts up between changes, as loading and portals are not normal driving. */
+  private calm = -2;
+  /** Two slow portals and the rest of the run fades from place to place. */
+  private portals = this.reduce ? 0 : 2;
+  private portalTime = 0;
+  private portalFrames = 0;
+  private sun!: THREE.DirectionalLight;
   private driving = false;
   readonly audio: DriveAudio;
   private baseFov = CAMERA_FOV;
@@ -211,18 +222,19 @@ export class GameEngine {
       new THREE.WebGLRenderTarget(1, 1, {
         type: THREE.HalfFloatType,
         samples: 2,
-        // The portal is cut out with a stencil. Nothing reads the depth later.
-        stencilBuffer: true,
+        // Nothing reads the depth later.
         resolveDepthBuffer: false,
-        resolveStencilBuffer: false,
       }),
     );
     this.bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.5, 0.55, 1);
-    this.composer.addPass(
-      new PortalPass(this.scene, this.camera, this.portal, (next) =>
-        this.backdrop.dress(next),
-      ),
+    this.view = new PortalPass(
+      this.scene,
+      this.camera,
+      this.portal,
+      this.phone ? 0.4 : 0.65,
+      (next) => this.backdrop.dress(next),
     );
+    this.composer.addPass(this.view);
     this.composer.addPass(this.bloom);
     this.lens = createLens(this.phone ? 4 : 6);
     this.composer.addPass(this.lens);
@@ -252,6 +264,40 @@ export class GameEngine {
     }
   }
 
+  /** Drops effects that are too heavy at the current sharpness. */
+  private trim() {
+    const { level } = this.sharpness;
+    // Bloom goes first and stays off for the run, then shadows.
+    if (level < 0.8) this.bloom.enabled = false;
+    this.lens.enabled = level >= 0.7;
+    // Switching shadow maps off would rebuild every shader. This only stops
+    // drawing them and makes them clear.
+    this.renderer.shadowMap.autoUpdate = level >= 0.7;
+    this.sun.shadow.intensity = level >= 0.7 ? 1 : 0;
+  }
+
+  private measure(frame: number) {
+    if (this.portal.open) {
+      this.calm = -1;
+      this.portalTime += frame;
+      this.portalFrames++;
+      return;
+    }
+    if (this.portalTime) {
+      if (this.portalFrames / this.portalTime < 40) this.portals--;
+      this.portalTime = this.portalFrames = 0;
+    }
+    this.calm += Math.min(frame, 0.25);
+    if (this.calm < 0) return this.sharpness.reset();
+    if (!this.sharpness.add(frame)) return;
+    this.calm = -1;
+    this.trim();
+    this.updateRendererSize();
+    try {
+      localStorage.setItem(SHARPNESS, this.sharpness.level.toFixed(2));
+    } catch {}
+  }
+
   private updateRendererSize() {
     const { container } = this.options;
     const width = container.clientWidth || window.innerWidth || 1;
@@ -263,16 +309,16 @@ export class GameEngine {
       this.phone ? 1.35 : 1.6,
       Math.sqrt(2200000 / (width * height)),
     );
-    this.renderer.setPixelRatio(ratio * this.quality);
+    this.renderer.setPixelRatio(ratio * this.sharpness.level);
     this.camera.aspect = width / Math.max(height, 1);
     this.baseFov = this.camera.aspect < 0.72 ? 77 : CAMERA_FOV;
     this.camera.fov = this.baseFov;
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(width, height, false);
-    this.composer.setPixelRatio(ratio * this.quality);
+    this.composer.setPixelRatio(ratio * this.sharpness.level);
     this.composer.setSize(width, height);
     // Bloom is soft, so half resolution looks the same and costs far less.
-    const scale = (ratio * this.quality) / 2;
+    const scale = (ratio * this.sharpness.level) / 2;
     this.bloom.setSize(width * scale, height * scale);
   }
 
@@ -299,6 +345,7 @@ export class GameEngine {
     const moon = new THREE.DirectionalLight(0x9fb8ff, 0.4);
     moon.position.set(-160, 120, PLANET_RADIUS + 150);
     moon.target = rim.target;
+    this.sun = rim;
     this.scene.add(rim, moon);
     this.scene.add(this.dustSystem.points);
     const { planet, palms } = this.sim;
@@ -311,10 +358,10 @@ export class GameEngine {
       rim,
       { planet, palms, scenery: this.scenery, dust: this.dustSystem },
       world,
+      this.phone,
     );
     this.place = world;
     this.audio.root = scenes[world].root;
-    this.portal.warm(this.renderer, this.composer.renderTarget1, this.camera);
     this.sim.palms.onFall = (tree, heading) =>
       this.scenery.shatter(tree, heading, Math.abs(this.car.speed) * 60);
   }
@@ -332,6 +379,9 @@ export class GameEngine {
       .clone()
       .addScaledVector(initialForward, 95);
     this.camera.lookAt(initialLookTarget);
+    this.scene.add(this.portal.group);
+    this.view.warm(this.renderer, this.composer.renderTarget1);
+    this.trim();
   }
 
   private initializeEventHandlers() {
@@ -372,27 +422,7 @@ export class GameEngine {
     this.animationId = requestAnimationFrame(this.render);
 
     const frame = this.clock.getDelta();
-    this.frameTime += frame;
-    this.frames++;
-    // Two worlds are drawn for a moment. That says nothing about the device.
-    if (this.portal.open) this.frameTime = this.frames = 0;
-    if (this.frameTime >= 1.5) {
-      const fps = this.frames / this.frameTime;
-      const next = THREE.MathUtils.clamp(
-        this.quality + (fps < 44 ? -0.12 : fps > 57 ? 0.04 : 0),
-        0.55,
-        1,
-      );
-      if (next !== this.quality) {
-        this.quality = next;
-        // Bloom goes first and stays off for the run, then shadows.
-        if (next < 0.8) this.bloom.enabled = false;
-        this.lens.enabled = next >= 0.7;
-        this.renderer.shadowMap.enabled = next >= 0.7;
-        this.updateRendererSize();
-      }
-      this.frameTime = this.frames = 0;
-    }
+    this.measure(frame);
 
     // Replay the same input masks at a fixed simulation rate on every display.
     if (this.driving) {
@@ -421,7 +451,12 @@ export class GameEngine {
     } else {
       this.sim.idle(frame);
     }
-    this.sim.palms.draw(this.sim.planet, this.sim.windTime, this.car.angle);
+    this.sim.palms.draw(
+      this.sim.planet,
+      this.sim.windTime,
+      this.car.angle,
+      this.camera,
+    );
     this.car.animate(frame);
     this.scenery.update(frame, this.car, this.sim.planet);
     const speed = this.car.speed / this.car.maxSpeed;
@@ -446,8 +481,7 @@ export class GameEngine {
       sceneAt(world, level),
       sceneAt(world, level + 1),
       this.camera.position,
-      // The portal draws two worlds at once, too much for a slow device.
-      !this.reduce && this.quality >= 0.7,
+      this.portals > 0,
     );
     if (this.backdrop.waiting && !this.portal.open)
       this.portal.start(this.car.angle, scenes[this.backdrop.beyond].rim);

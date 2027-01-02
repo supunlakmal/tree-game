@@ -1,10 +1,12 @@
-import { SKY_SIZE, SKY_STRIPS, paintSky, surface } from "./sky";
+import { SKY_STRIPS, paintSky, skySize, surface } from "./sky";
 
 // Paints the next sky away from the page, so driving never stutters.
-self.onmessage = async ({ data: index }: MessageEvent<number>) => {
-  const [width, height] = SKY_SIZE;
+self.onmessage = async ({
+  data: { index, light },
+}: MessageEvent<{ index: number; light: boolean }>) => {
+  const [width, height] = skySize(light);
   const { canvas, ctx } = surface(width, height);
-  for (const _ of paintSky(ctx, index)) void _;
+  for (const _ of paintSky(ctx, index, light)) void _;
   // Strips, because one big picture takes too long to hand to the GPU.
   const tall = height / SKY_STRIPS;
   const strips = await Promise.all(

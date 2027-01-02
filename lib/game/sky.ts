@@ -7,7 +7,12 @@ type Painter = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
 export const SKY = { latitude: 1024, top: 230, bottom: 570 };
 const DETAIL = 3;
 
-export const SKY_SIZE = [4096, (SKY.bottom - SKY.top) * DETAIL] as const;
+export function skySize(light: boolean) {
+  const scale = light ? 0.5 : 1;
+  // Whole strips only, so the lighter height is rounded down.
+  const tall = Math.floor(((SKY.bottom - SKY.top) * DETAIL * scale) / SKY_STRIPS);
+  return [4096 * scale, tall * SKY_STRIPS] as const;
+}
 
 /** Divides the height evenly. */
 export const SKY_STRIPS = 12;
@@ -49,8 +54,14 @@ function glow(
  * Paints the sky of a scene, upside down as WebGL stores it. It pauses often,
  * so a browser without workers can spread the job over many frames.
  */
-export function* paintSky(ctx: Painter, world: number): Generator<undefined> {
-  ctx.setTransform(1, 0, 0, -DETAIL, 0, SKY.bottom * DETAIL);
+export function* paintSky(
+  ctx: Painter,
+  world: number,
+  light = false,
+): Generator<undefined> {
+  const [width, height] = skySize(light);
+  const tall = height / (SKY.bottom - SKY.top);
+  ctx.setTransform(width / 4096, 0, 0, -tall, 0, SKY.bottom * tall);
   const sky = ctx.createLinearGradient(0, 275, 0, 520);
   for (const [i, color] of scenes[world].sky.entries())
     sky.addColorStop(i / 5, color);

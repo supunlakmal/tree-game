@@ -104,6 +104,7 @@ export class PalmField extends THREE.InstancedMesh {
   /** Called once for each palm that was just knocked down. */
   onFall?: (tree: THREE.Object3D, heading: THREE.Vector3) => void;
   private heading = new THREE.Vector3();
+  private sight = new THREE.Vector3();
   private offset = new THREE.Vector3();
   private tumble = new THREE.Matrix4();
   private trees: THREE.Object3D[] = [];
@@ -238,7 +239,12 @@ export class PalmField extends THREE.InstancedMesh {
   }
 
   /** Place the visible palms. Runs once per drawn frame. */
-  draw(planet: THREE.Group, time: number, angle = 0) {
+  draw(
+    planet: THREE.Group,
+    time: number,
+    angle: number,
+    camera: THREE.Camera,
+  ) {
     this.localDriver
       .copy(up)
       .multiplyScalar(PLANET_RADIUS)
@@ -246,9 +252,17 @@ export class PalmField extends THREE.InstancedMesh {
     this.heading
       .set(Math.cos(angle), -Math.sin(angle), 0)
       .applyQuaternion(this.inverse);
+    camera.getWorldDirection(this.sight).applyQuaternion(this.inverse);
     this.count = 0;
     for (const tree of this.trees) {
-      if (tree.position.distanceToSquared(this.localDriver) > 515 * 515)
+      const away = tree.position.distanceToSquared(this.localDriver);
+      if (away > 515 * 515) continue;
+      // Behind the camera, only trees near enough to cast a shadow into view.
+      if (
+        away > 170 * 170 &&
+        this.offset.subVectors(tree.position, this.localDriver).dot(this.sight) <
+          -60
+      )
         continue;
       const phase = time * 1.5 + tree.position.x * 0.02;
       this.sway.makeRotationY(

@@ -3,7 +3,7 @@ import { PLANET_RADIUS } from "./config";
 import type { DustParticleSystem } from "./dustParticleSystem";
 import { createPlanetSurface, createSkyDome, type PalmField } from "./environment";
 import { scenes } from "./scenes";
-import { SKY_SIZE, paintSky, surface } from "./sky";
+import { paintSky, skySize, surface } from "./sky";
 import type { Tree } from "./trees";
 import type { Scenery } from "./visuals";
 
@@ -68,6 +68,7 @@ interface Pending {
   paint?: Generator<undefined>;
   canvas?: HTMLCanvasElement | OffscreenCanvas;
   strips?: ImageBitmap[];
+  shaped?: boolean;
   /** How many strips the texture already holds. */
   filled: number;
   map?: THREE.Texture;
@@ -105,6 +106,8 @@ export class Backdrop {
       dust: DustParticleSystem;
     },
     start: number,
+    /** Phones get a smaller sky and fewer details in the portal. */
+    private readonly light: boolean,
   ) {
     this.pmrem = new THREE.PMREMGenerator(renderer);
     this.mixed = paletteOf(start);
@@ -127,8 +130,8 @@ export class Backdrop {
         this.drop();
       };
     }
-    const { canvas, ctx } = surface(...SKY_SIZE);
-    for (const _ of paintSky(ctx, start)) void _;
+    const { canvas, ctx } = surface(...skySize(light));
+    for (const _ of paintSky(ctx, start, light)) void _;
     this.view = this.build(start, skyTexture(canvas));
     if (this.worker) {
       this.spare = skyTexture(canvas);
@@ -173,17 +176,22 @@ export class Backdrop {
     if (this.pending?.index !== index) {
       this.drop();
       this.pending = { index, filled: 0 };
-      if (this.worker) this.worker.postMessage(index);
+      if (this.worker) this.worker.postMessage({ index, light: this.light });
       else {
-        const { canvas, ctx } = surface(...SKY_SIZE);
-        this.pending.paint = paintSky(ctx, index);
+        const { canvas, ctx } = surface(...skySize(this.light));
+        this.pending.paint = paintSky(ctx, index, this.light);
         this.pending.canvas = canvas;
       }
     }
     const { pending } = this;
     if (!pending || pending.view) return !!pending;
-    // Uploading and lighting each get a frame of their own.
+    // Uploading, trees and lighting each get a frame of their own.
     if (pending.map && !pending.strips) {
+      if (!pending.shaped) {
+        this.parts.palms.shape(scenes[index].tree);
+        pending.shaped = true;
+        return false;
+      }
       pending.view = this.build(index, pending.map);
       return true;
     }
@@ -230,7 +238,6 @@ export class Backdrop {
   }
 
   private build(index: number, map: THREE.Texture): View {
-    this.parts.palms.shape(scenes[index].tree);
     const dome = createSkyDome(map, scenes[index].moon);
     const surroundings = new THREE.Scene();
     surroundings.add(dome);
@@ -254,18 +261,23 @@ export class Backdrop {
     this.layer(this.next, 0, 0);
   }
 
-  /** Switches the whole scene to the next place, or back, within a frame. */
+  /**
+   * Switches the whole scene to the next place, or back, within a frame.
+   * Reflections stay, as changing them makes every shiny material start over.
+   */
   dress(next: boolean) {
     const view = next ? this.next! : this.view;
     this.view.dome.visible = !next;
     if (this.next) this.next.dome.visible = next;
-    this.scene.environment = view.light.texture;
+    if (this.light) this.parts.scenery.visible = !next;
     this.apply(view.colors);
   }
 
   /** The car is through the portal. */
   cross() {
     this.dress(true);
+    this.parts.scenery.visible = true;
+    this.scene.environment = this.next!.light.texture;
     this.settle();
   }
 
