@@ -230,19 +230,17 @@ export class PalmField extends THREE.InstancedMesh {
   get positions() {
     return this.trees.map((tree) => tree.position);
   }
-  private shade = 1;
-  private goldColor = new THREE.Color();
-  private paint = new THREE.Color();
+  private readonly shade = { value: 1 };
+  private readonly shine = { value: 1 };
+  private readonly goldColor = new THREE.Color(9, 4.2, 0.35);
   /** Fit the palms to the light of the place. */
   light(palm: number, ambient: number) {
-    this.shade = palm;
+    this.shade.value = palm;
     // Gold has to stand out even in the darkest places.
-    this.goldColor.setRGB(9, 4.2, 0.35).multiplyScalar(0.8 / ambient);
+    this.shine.value = 0.8 / ambient;
   }
   private colorOf(tree: THREE.Object3D) {
-    return tree.userData.gold
-      ? this.goldColor
-      : this.paint.copy(tree.userData.tint).multiplyScalar(this.shade);
+    return tree.userData.gold ? this.goldColor : tree.userData.tint;
   }
   constructor(world: number) {
     super(
@@ -253,6 +251,23 @@ export class PalmField extends THREE.InstancedMesh {
       }),
       TREE_COUNT,
     );
+    // Set for the whole field, so a portal can show two places in one frame.
+    (this.material as THREE.Material).onBeforeCompile = (shader) => {
+      shader.uniforms.uShade = this.shade;
+      shader.uniforms.uShine = this.shine;
+      shader.vertexShader = shader.vertexShader
+        .replace(
+          "#include <common>",
+          "#include <common>\nuniform float uShade;\nuniform float uShine;",
+        )
+        .replace(
+          "#include <color_vertex>",
+          `#include <color_vertex>
+          #ifdef USE_INSTANCING_COLOR
+            vColor.rgb *= instanceColor.r > 2.0 ? uShine : uShade;
+          #endif`,
+        );
+    };
     this.light(scenes[world].palm, scenes[world].ambient);
     this.castShadow = true;
     this.frustumCulled = false;

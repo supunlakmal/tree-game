@@ -161,7 +161,7 @@ export type Cue =
   | { kind: "chain"; value: number }
   | { kind: "pickup"; power: Power }
   | { kind: "gold" | "wreck" | "bust" | "jump" | "level" | "tick" | "boss" }
-  | { kind: "surge" | "burn" | "storm" };
+  | { kind: "surge" | "burn" | "storm" | "portal" };
 export type Tone =
   "palm" | "gold" | "drift" | "pickup" | "patrol" | "bust" | "jump";
 
@@ -386,7 +386,12 @@ export class Round {
     };
   }
 }
-export type Hud = ReturnType<Round["hud"]> & { speed: number; storm: number };
+export type Hud = ReturnType<Round["hud"]> & {
+  speed: number;
+  storm: number;
+  /** Name of the place just reached, for a moment. */
+  arrival: string;
+};
 
 /** The closest thing to aim for next: the unfinished level or an unlock. */
 export function nextTarget(

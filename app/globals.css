@@ -965,13 +965,40 @@ button:disabled .preview {
   text-transform: uppercase;
   color: #ffda70;
 }
-.banner em {
-  display: block;
-  margin: 2px 0 4px;
-  font-size: clamp(15px, 2.2vw, 22px);
-  font-style: normal;
-  letter-spacing: 0.14em;
+.arrival {
+  position: absolute;
+  top: calc(max(18px, env(safe-area-inset-top)) + 150px);
+  inset-inline: 0;
+  text-align: center;
+  pointer-events: none;
+  font: var(--display);
+  font-size: clamp(30px, 5vw, 56px);
   text-transform: uppercase;
+  color: #fff;
+  text-shadow: 0 2px 20px #000c;
+  animation: arrival 1.9s ease-out both;
+}
+.arrival small {
+  display: block;
+  font-family: inherit;
+  font-size: 13px;
+  letter-spacing: 0.22em;
+  color: #ffda70;
+}
+@keyframes arrival {
+  0% {
+    opacity: 0;
+    letter-spacing: 0.35em;
+  }
+  22%,
+  75% {
+    opacity: 1;
+    letter-spacing: 0.02em;
+  }
+  100% {
+    opacity: 0;
+    letter-spacing: 0.06em;
+  }
 }
 @keyframes banner {
   0% {
@@ -1064,7 +1091,8 @@ button:disabled .preview {
   .telemetry {
     top: calc(max(18px, env(safe-area-inset-top)) + 132px);
   }
-  .banner {
+  .banner,
+  .arrival {
     top: calc(max(18px, env(safe-area-inset-top)) + 262px);
   }
   .point {
@@ -1087,8 +1115,14 @@ button:disabled .preview {
   .telemetry {
     max-width: 28vw;
   }
-  .banner {
+  .banner,
+  .arrival {
     top: 122px;
+  }
+  /* No room for both. */
+  .banner ~ .point,
+  .arrival ~ .point {
+    display: none;
   }
   .banner b {
     font-size: 34px;

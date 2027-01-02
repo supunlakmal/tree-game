@@ -102,8 +102,6 @@ const MARKS = 420;
 /** Splinters, tyre marks and ground cover, all attached to the planet. */
 export class Scenery extends THREE.Group {
   private readonly cover: ReturnType<typeof groundCover>;
-  /** True where nothing grows. */
-  bare = false;
   private palm = 1;
   private readonly chunks: THREE.InstancedMesh;
   private readonly pieces = Array.from({ length: CHUNKS }, () => ({
@@ -174,7 +172,8 @@ export class Scenery extends THREE.Group {
     }
   }
 
-  recolor({ rocks, plants, skid, palm }: Palette) {
+  recolor({ rocks, plants, skid, palm, bare }: Palette) {
+    this.cover.plants.visible = !bare;
     this.cover.rocks.color.copy(rocks);
     this.cover.plants.color.copy(plants);
     this.marks.material.color.copy(skid);
@@ -222,7 +221,6 @@ export class Scenery extends THREE.Group {
     for (const patch of this.cover.group.children as THREE.InstancedMesh[]) {
       const { center, radius } = patch.boundingSphere!;
       patch.visible =
-        !(this.bare && patch.material === this.cover.plants) &&
         center.distanceTo(this.point) < radius + COVER_RANGE;
     }
     this.moveChunks(Math.min(frame, 0.05));

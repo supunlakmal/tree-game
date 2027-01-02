@@ -4,7 +4,6 @@ import { STEP, Simulation, controls } from "./simulation";
 import * as THREE from "three";
 import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
 import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
-import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
 
 import { DriveAudio } from "./DriveAudio";
@@ -12,6 +11,7 @@ import { CAMERA_FOV, PLANET_RADIUS } from "./config";
 import { DustParticleSystem } from "./dustParticleSystem";
 import { stormAt } from "./worldRules";
 import { Backdrop } from "./backdrop";
+import { Portal, PortalPass } from "./portal";
 import { sceneAt, scenes } from "./scenes";
 import { Scenery, createLens } from "./visuals";
 
@@ -68,6 +68,10 @@ export class GameEngine {
   private resizeHandler?: () => void;
   private visualViewportHandler?: () => void;
   private backdrop!: Backdrop;
+  private readonly portal = new Portal();
+  /** The place around the car and when it was reached. */
+  private place = 0;
+  private arrived = -10;
   private animationId?: number;
   private disposed = false;
 
@@ -156,6 +160,7 @@ export class GameEngine {
     });
 
     this.backdrop.dispose();
+    this.portal.dispose();
     this.composer.passes.forEach((pass) => pass.dispose());
     this.composer.dispose();
     this.renderer.dispose();
@@ -203,10 +208,18 @@ export class GameEngine {
       new THREE.WebGLRenderTarget(1, 1, {
         type: THREE.HalfFloatType,
         samples: 2,
+        // The portal is cut out with a stencil. Nothing reads the depth later.
+        stencilBuffer: true,
+        resolveDepthBuffer: false,
+        resolveStencilBuffer: false,
       }),
     );
     this.bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.5, 0.55, 1);
-    this.composer.addPass(new RenderPass(this.scene, this.camera));
+    this.composer.addPass(
+      new PortalPass(this.scene, this.camera, this.portal, (next) =>
+        this.backdrop.dress(next),
+      ),
+    );
     this.composer.addPass(this.bloom);
     this.lens = createLens(this.phone ? 4 : 6);
     this.composer.addPass(this.lens);
@@ -296,6 +309,9 @@ export class GameEngine {
       { planet, palms, scenery: this.scenery, dust: this.dustSystem },
       world,
     );
+    this.place = world;
+    this.audio.root = scenes[world].root;
+    this.portal.warm(this.renderer, this.composer.renderTarget1, this.camera);
     this.sim.palms.onFall = (tree, heading) =>
       this.scenery.shatter(tree, heading, Math.abs(this.car.speed) * 60);
   }
@@ -420,14 +436,28 @@ export class GameEngine {
     this.animateCamera(frame);
     const { world } = this.options.profile;
     const { level } = this.round;
-    const place = sceneAt(world, level);
-    this.audio.root = scenes[place].root;
     this.backdrop.update(
       frame,
-      place,
+      sceneAt(world, level),
       sceneAt(world, level + 1),
       this.camera.position,
+      // The portal draws two worlds at once, too much for a slow device.
+      !this.reduce && this.quality >= 0.7,
     );
+    if (this.backdrop.waiting && !this.portal.open)
+      this.portal.start(this.car.angle, scenes[this.backdrop.beyond].rim);
+    if (this.portal.update(frame, this.car, this.camera)) {
+      this.backdrop.cross();
+      this.pulse = 1.6;
+      this.split = 0.03;
+      this.shake = Math.max(this.shake, 1.6);
+      this.audio.cue({ kind: "portal" });
+    }
+    if (this.backdrop.place !== this.place) {
+      this.place = this.backdrop.place;
+      this.arrived = this.round.elapsed;
+      this.audio.root = scenes[this.place].root;
+    }
     this.composer.render(frame);
     // The car eases from the camera position, so the shake must not stick.
     this.camera.position.copy(this.steady);
@@ -540,10 +570,12 @@ export class GameEngine {
       r.event,
       r.cops,
     ].join("/");
+    const arrival =
+      r.elapsed - this.arrived < 1.9 ? scenes[this.place].place : "";
     if (key !== this.lastHud) {
       this.lastHud = key;
       const storm = stormAt(this.options.profile.world, r.elapsed);
-      this.options.onHud({ ...r.hud(), speed, storm });
+      this.options.onHud({ ...r.hud(), speed, storm, arrival });
     }
   }
 }

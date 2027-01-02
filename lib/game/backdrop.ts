@@ -13,7 +13,12 @@ const BUDGET = 3;
 
 const tones = ["ground", "rim", "fog", "plants", "rocks", "dust", "skid"] as const;
 type Tones = Record<(typeof tones)[number], THREE.Color>;
-export type Palette = Tones & { ambient: number; palm: number };
+export type Palette = Tones & {
+  ambient: number;
+  palm: number;
+  /** Nothing grows here. */
+  bare: boolean;
+};
 
 function paletteOf(index: number): Palette {
   const scene = scenes[index];
@@ -22,7 +27,8 @@ function paletteOf(index: number): Palette {
   ) as Tones;
   // Where nothing grows, plants fade into the ground before they are hidden.
   if (!scene.plants) colors.plants.copy(colors.ground);
-  return { ...colors, ambient: scene.ambient, palm: scene.palm };
+  const { ambient, palm } = scene;
+  return { ...colors, ambient, palm, bare: !scene.plants };
 }
 
 function skyTexture(image: HTMLCanvasElement | OffscreenCanvas) {
@@ -50,6 +56,7 @@ function startWorker() {
 
 interface View {
   index: number;
+  colors: Palette;
   dome: ReturnType<typeof createSkyDome>;
   light: THREE.WebGLRenderTarget;
 }
@@ -65,16 +72,21 @@ interface Pending {
   view?: View;
 }
 
-/** Sky, light and colours. Fades to a new place without stopping the game. */
+/**
+ * Sky, light and colours. Gets the next place ready while the player drives,
+ * then shows it behind a portal or fades to it.
+ */
 export class Backdrop {
   private readonly pmrem: THREE.PMREMGenerator;
   private readonly ground: ReturnType<typeof createPlanetSurface>;
   private readonly sky: THREE.HemisphereLight;
-  private readonly colors: Palette;
+  private readonly mixed: Palette;
   private view: View;
   private next?: View;
   private pending?: Pending;
   private fade = 0;
+  /** The next place is ready and waits behind a portal. */
+  waiting = false;
   private worker = startWorker();
   /** The sky not on screen. Two take turns, as making one stalls the game. */
   private spare?: THREE.Texture;
@@ -92,7 +104,7 @@ export class Backdrop {
     start: number,
   ) {
     this.pmrem = new THREE.PMREMGenerator(renderer);
-    this.colors = paletteOf(start);
+    this.mixed = paletteOf(start);
     this.ground = createPlanetSurface(scenes[start].ground);
     parts.planet.add(this.ground);
     this.sky = new THREE.HemisphereLight(0x9db9ff);
@@ -123,15 +135,31 @@ export class Backdrop {
     scene.add(this.view.dome);
     scene.environment = this.view.light.texture;
     scene.environmentIntensity = GLOW;
-    parts.scenery.bare = !scenes[start].plants;
-    this.apply();
+    this.apply(this.view.colors);
+  }
+
+  /** The place around the car. A fade counts from its start. */
+  get place() {
+    return this.next && !this.waiting ? this.next.index : this.view.index;
+  }
+  /** The place behind the portal. */
+  get beyond() {
+    return (this.next ?? this.view).index;
   }
 
   /** `want` is the place to show now and `soon` the one to get ready. */
-  update(frame: number, want: number, soon: number, camera: THREE.Vector3) {
-    if (this.next) this.blend(frame);
+  update(
+    frame: number,
+    want: number,
+    soon: number,
+    camera: THREE.Vector3,
+    portal: boolean,
+  ) {
+    if (this.waiting) {
+      // The portal decides when to go on.
+    } else if (this.next) this.blend(frame);
     else if (want !== this.view.index) {
-      if (this.prepare(want)) this.begin();
+      if (this.prepare(want)) this.begin(portal);
     } else this.prepare(soon);
     this.view.dome.position.copy(camera);
     this.next?.dome.position.copy(camera);
@@ -191,44 +219,68 @@ export class Backdrop {
     surroundings.add(dome);
     const light = this.pmrem.fromScene(surroundings, 0, 1, PLANET_RADIUS * 6);
     surroundings.remove(dome);
-    return { index, dome, light };
+    return { index, dome, light, colors: paletteOf(index) };
   }
 
-  private begin() {
+  private begin(portal: boolean) {
     this.next = this.pending!.view!;
     this.pending = undefined;
+    this.waiting = portal;
+    this.scene.add(this.next.dome);
+    if (portal) {
+      this.layer(this.next, 0, 1);
+      this.next.dome.visible = false;
+      return;
+    }
     this.fade = 0;
     this.layer(this.view, -2, 1);
     this.layer(this.next, 0, 0);
-    this.scene.add(this.next.dome);
-    if (scenes[this.next.index].plants) this.parts.scenery.bare = false;
+  }
+
+  /** Switches the whole scene to the next place, or back, within a frame. */
+  dress(next: boolean) {
+    const view = next ? this.next! : this.view;
+    this.view.dome.visible = !next;
+    if (this.next) this.next.dome.visible = next;
+    this.scene.environment = view.light.texture;
+    this.apply(view.colors);
+  }
+
+  /** The car is through the portal. */
+  cross() {
+    this.dress(true);
+    this.settle();
+  }
+
+  private settle() {
+    this.scene.remove(this.view.dome);
+    this.free(this.view);
+    this.view = this.next!;
+    this.next = undefined;
+    this.waiting = false;
   }
 
   private blend(frame: number) {
     const next = this.next!;
     this.fade = Math.min(1, this.fade + Math.min(frame, 0.05) / FADE_SECONDS);
     const t = this.fade * this.fade * (3 - 2 * this.fade);
-    const from = paletteOf(this.view.index);
-    const to = paletteOf(next.index);
+    const from = this.view.colors;
+    const to = next.colors;
     for (const tone of tones)
-      this.colors[tone].lerpColors(from[tone], to[tone], t);
-    this.colors.ambient = THREE.MathUtils.lerp(from.ambient, to.ambient, t);
-    this.colors.palm = THREE.MathUtils.lerp(from.palm, to.palm, t);
+      this.mixed[tone].lerpColors(from[tone], to[tone], t);
+    this.mixed.ambient = THREE.MathUtils.lerp(from.ambient, to.ambient, t);
+    this.mixed.palm = THREE.MathUtils.lerp(from.palm, to.palm, t);
+    this.mixed.bare = t < 1 ? from.bare && to.bare : to.bare;
     this.layer(next, 0, t);
     // Reflections cannot be mixed, so they dim, swap and come back.
     this.scene.environmentIntensity = GLOW * (0.25 + 0.75 * Math.abs(1 - 2 * t));
     if (t >= 0.5) this.scene.environment = next.light.texture;
-    this.apply();
-    if (this.fade < 1) return;
-    this.scene.remove(this.view.dome);
-    this.free(this.view);
-    this.view = next;
-    this.next = undefined;
-    this.parts.scenery.bare = !scenes[next.index].plants;
+    this.apply(this.mixed);
+    if (this.fade === 1) this.settle();
   }
 
-  private apply() {
-    const { colors, parts } = this;
+  private apply(colors: Palette) {
+    const { parts } = this;
     (this.scene.fog as THREE.Fog).color.copy(colors.fog);
     this.ground.material.color.copy(colors.ground);
     this.rim.color.copy(colors.rim);

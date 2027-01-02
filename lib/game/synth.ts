@@ -118,6 +118,13 @@ export class Synth {
       case "surge":
         this.tone(220, 0.35, 0.2, { to: 990, type: "sawtooth", cutoff: 2000 });
         break;
+      case "portal":
+        // A rush of air, then a bright chord on the other side.
+        this.noise(0.9, 0.45, 900, undefined, "lowpass");
+        this.noise(0.5, 0.25, 3200);
+        this.tone(90, 0.7, 0.35, { to: 420, type: "sine" });
+        this.run([12, 19, 24], 0.07, 0.8, 0.12);
+        break;
       case "burn":
         this.noise(0.6, 0.4, 2600);
         this.tone(160, 0.4, 0.3, { to: 55, type: "sawtooth", cutoff: 700 });
