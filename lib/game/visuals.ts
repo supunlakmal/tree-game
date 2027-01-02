@@ -1,23 +1,13 @@
 import * as THREE from "three";
 import { ShaderPass } from "three/addons/postprocessing/ShaderPass.js";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
-import { worlds } from "./arcade";
+import type { Palette } from "./backdrop";
 import type { Car } from "./car";
 import { PLANET_RADIUS } from "./config";
 import { SPOT_RADIUS, spotsFor } from "./worldRules";
 
 // Everything here is decoration. It reads the simulation and never changes it,
 // so none of it can alter a score or a replay.
-
-/** Ground cover and dust for each world, in the order of `worlds`. */
-const looks = [
-  { plants: 0x56713f, rocks: 0x4a3b3c, dust: 0x70483f, skid: 0x050304 },
-  { plants: 0x8a4fd0, rocks: 0x4c3a78, dust: 0x6a4a8c, skid: 0x08040f },
-  { plants: 0x9c8a4a, rocks: 0xa9764a, dust: 0xc08a58, skid: 0x6b4526 },
-  { plants: 0xdcefff, rocks: 0x9fc3e6, dust: 0xcfe4f6, skid: 0x6f93b5 },
-  { plants: 0x3a2226, rocks: 0x2a1a1e, dust: 0x5a3834, skid: 0x070304 },
-  { plants: 0, rocks: 0x85858f, dust: 0x9a9aa6, skid: 0x3c3c46 },
-];
 
 const up = new THREE.Vector3(0, 0, 1);
 /** Patch size and how far away patches are still worth drawing. */
@@ -51,15 +41,15 @@ function tuft() {
 /** Small plants and stones. They give the eye something to judge speed by. */
 function groundCover(world: number, palms: THREE.Vector3[], amount: number) {
   const group = new THREE.Group();
-  const look = looks[world];
   const spots = spotsFor(world, palms).map((s) => new THREE.Vector3(s.x, s.y, s.z));
+  const rocks = new THREE.MeshLambertMaterial({ flatShading: true });
+  const plants = new THREE.MeshLambertMaterial({ side: THREE.DoubleSide });
   const part = new THREE.Object3D();
   // Sorted into patches, so only those near the car are drawn.
   const scatter = (
     geometry: THREE.BufferGeometry,
     material: THREE.Material,
     count: number,
-    tint: number,
     size: [number, number],
     sink: number,
   ) => {
@@ -82,7 +72,7 @@ function groundCover(world: number, palms: THREE.Vector3[], amount: number) {
       if (!patches.has(key)) patches.set(key, []);
       patches.get(key)!.push({
         at: part.matrix.clone(),
-        tint: new THREE.Color(tint).multiplyScalar(0.6 + Math.random() * 0.7),
+        tint: new THREE.Color().setScalar(0.6 + Math.random() * 0.7),
       });
     }
     for (const items of patches.values()) {
@@ -97,22 +87,13 @@ function groundCover(world: number, palms: THREE.Vector3[], amount: number) {
   };
   scatter(
     new THREE.DodecahedronGeometry(1),
-    new THREE.MeshLambertMaterial({ flatShading: true }),
+    rocks,
     Math.round(amount * 0.35),
-    look.rocks,
     [0.25, 1.1],
     0.35,
   );
-  if (look.plants)
-    scatter(
-      tuft(),
-      new THREE.MeshLambertMaterial({ side: THREE.DoubleSide }),
-      amount,
-      look.plants,
-      [1.1, 2.4],
-      0.05,
-    );
-  return group;
+  scatter(tuft(), plants, amount, [1.1, 2.4], 0.05);
+  return { group, rocks, plants };
 }
 
 const CHUNKS = 240;
@@ -120,7 +101,10 @@ const MARKS = 420;
 
 /** Splinters, tyre marks and ground cover, all attached to the planet. */
 export class Scenery extends THREE.Group {
-  private readonly cover: THREE.Group;
+  private readonly cover: ReturnType<typeof groundCover>;
+  /** True where nothing grows. */
+  bare = false;
+  private palm = 1;
   private readonly chunks: THREE.InstancedMesh;
   private readonly pieces = Array.from({ length: CHUNKS }, () => ({
     position: new THREE.Vector3(),
@@ -132,7 +116,10 @@ export class Scenery extends THREE.Group {
     life: 0,
   }));
   private nextPiece = 0;
-  private readonly marks: THREE.InstancedMesh;
+  private readonly marks: THREE.InstancedMesh<
+    THREE.PlaneGeometry,
+    THREE.MeshBasicMaterial
+  >;
   private nextMark = 0;
   private readonly lastWheel = [new THREE.Vector3(), new THREE.Vector3()];
   private skidding = false;
@@ -148,13 +135,14 @@ export class Scenery extends THREE.Group {
   private readonly color = new THREE.Color();
 
   constructor(
-    private readonly world: number,
+    /** The chosen world, whose pads or lava must stay clear. */
+    world: number,
     palms: THREE.Vector3[],
     phone: boolean,
   ) {
     super();
     this.cover = groundCover(world, palms, phone ? 4500 : 13000);
-    this.add(this.cover);
+    this.add(this.cover.group);
 
     this.chunks = new THREE.InstancedMesh(
       new THREE.BoxGeometry(1, 1, 1),
@@ -170,7 +158,6 @@ export class Scenery extends THREE.Group {
     this.marks = new THREE.InstancedMesh(
       new THREE.PlaneGeometry(1, 1),
       new THREE.MeshBasicMaterial({
-        color: looks[world].skid,
         transparent: true,
         opacity: 0.42,
         depthWrite: false,
@@ -185,6 +172,13 @@ export class Scenery extends THREE.Group {
       mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       this.add(mesh);
     }
+  }
+
+  recolor({ rocks, plants, skid, palm }: Palette) {
+    this.cover.rocks.color.copy(rocks);
+    this.cover.plants.color.copy(plants);
+    this.marks.material.color.copy(skid);
+    this.palm = palm;
   }
 
   /** Throws bark and leaves from a palm that was just hit. */
@@ -216,7 +210,7 @@ export class Scenery extends THREE.Group {
       piece.life = 1.1 + Math.random() * 0.9;
       this.color
         .set(gold ? 0xffb52e : leaf ? 0x4d7a3c : i % 2 ? 0x8a6346 : 0xb98a5e)
-        .multiplyScalar(gold ? 1.6 : 0.5 + worlds[this.world].palm * 0.6);
+        .multiplyScalar(gold ? 1.6 : 0.5 + this.palm * 0.6);
       this.chunks.setColorAt(index, this.color);
     }
     this.chunks.instanceColor!.needsUpdate = true;
@@ -225,9 +219,11 @@ export class Scenery extends THREE.Group {
   update(frame: number, car: Car, planet: THREE.Group) {
     this.toPlanet.copy(planet.quaternion).invert();
     this.point.copy(up).multiplyScalar(PLANET_RADIUS).applyQuaternion(this.toPlanet);
-    for (const patch of this.cover.children as THREE.InstancedMesh[]) {
+    for (const patch of this.cover.group.children as THREE.InstancedMesh[]) {
       const { center, radius } = patch.boundingSphere!;
-      patch.visible = center.distanceTo(this.point) < radius + COVER_RANGE;
+      patch.visible =
+        !(this.bare && patch.material === this.cover.plants) &&
+        center.distanceTo(this.point) < radius + COVER_RANGE;
     }
     this.moveChunks(Math.min(frame, 0.05));
     this.leaveMarks(car);
@@ -294,8 +290,6 @@ export class Scenery extends THREE.Group {
     this.skidding = slipping;
   }
 }
-
-export const dustColor = (world: number) => new THREE.Color(looks[world].dust);
 
 /** Speed blur, colour and film grain, as a real camera would record it. */
 export function createLens(samples: number) {

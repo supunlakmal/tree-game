@@ -264,6 +264,7 @@ export default function Game() {
         <>
           <RaceHud
             hud={hud}
+            world={options?.profile.world ?? 0}
             topSpeed={cars[options?.profile.car ?? 0].speed * 60 * 1.45}
             replay={replay}
             muted={muted}

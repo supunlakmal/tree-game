@@ -1,0 +1,287 @@
+import * as THREE from "three";
+import { PLANET_RADIUS } from "./config";
+import type { DustParticleSystem } from "./dustParticleSystem";
+import { createPlanetSurface, createSkyDome, type PalmField } from "./environment";
+import { scenes } from "./scenes";
+import { SKY_SIZE, paintSky, surface } from "./sky";
+import type { Scenery } from "./visuals";
+
+const FADE_SECONDS = 2.4;
+const GLOW = 1.5;
+/** Milliseconds per frame for painting when there is no worker. */
+const BUDGET = 3;
+
+const tones = ["ground", "rim", "fog", "plants", "rocks", "dust", "skid"] as const;
+type Tones = Record<(typeof tones)[number], THREE.Color>;
+export type Palette = Tones & { ambient: number; palm: number };
+
+function paletteOf(index: number): Palette {
+  const scene = scenes[index];
+  const colors = Object.fromEntries(
+    tones.map((tone) => [tone, new THREE.Color(scene[tone])]),
+  ) as Tones;
+  // Where nothing grows, plants fade into the ground before they are hidden.
+  if (!scene.plants) colors.plants.copy(colors.ground);
+  return { ...colors, ambient: scene.ambient, palm: scene.palm };
+}
+
+function skyTexture(image: HTMLCanvasElement | OffscreenCanvas) {
+  const map = new THREE.Texture(image);
+  map.colorSpace = THREE.SRGBColorSpace;
+  // Painted upside down already, and never small enough to need mipmaps.
+  map.flipY = false;
+  map.generateMipmaps = false;
+  map.minFilter = THREE.LinearFilter;
+  map.needsUpdate = true;
+  return map;
+}
+
+function startWorker() {
+  if (typeof Worker === "undefined" || typeof OffscreenCanvas === "undefined")
+    return;
+  try {
+    return new Worker(new URL("./sky.worker.ts", import.meta.url), {
+      type: "module",
+    });
+  } catch {
+    return;
+  }
+}
+
+interface View {
+  index: number;
+  dome: ReturnType<typeof createSkyDome>;
+  light: THREE.WebGLRenderTarget;
+}
+interface Pending {
+  index: number;
+  /** Only used without a worker. */
+  paint?: Generator<undefined>;
+  canvas?: HTMLCanvasElement | OffscreenCanvas;
+  strips?: ImageBitmap[];
+  /** How many strips the texture already holds. */
+  filled: number;
+  map?: THREE.Texture;
+  view?: View;
+}
+
+/** Sky, light and colours. Fades to a new place without stopping the game. */
+export class Backdrop {
+  private readonly pmrem: THREE.PMREMGenerator;
+  private readonly ground: ReturnType<typeof createPlanetSurface>;
+  private readonly sky: THREE.HemisphereLight;
+  private readonly colors: Palette;
+  private view: View;
+  private next?: View;
+  private pending?: Pending;
+  private fade = 0;
+  private worker = startWorker();
+  /** The sky not on screen. Two take turns, as making one stalls the game. */
+  private spare?: THREE.Texture;
+
+  constructor(
+    private readonly scene: THREE.Scene,
+    private readonly renderer: THREE.WebGLRenderer,
+    private readonly rim: THREE.DirectionalLight,
+    private readonly parts: {
+      planet: THREE.Group;
+      palms: PalmField;
+      scenery: Scenery;
+      dust: DustParticleSystem;
+    },
+    start: number,
+  ) {
+    this.pmrem = new THREE.PMREMGenerator(renderer);
+    this.colors = paletteOf(start);
+    this.ground = createPlanetSurface(scenes[start].ground);
+    parts.planet.add(this.ground);
+    this.sky = new THREE.HemisphereLight(0x9db9ff);
+    this.sky.position.set(0, 0, 1);
+    scene.add(this.sky);
+
+    if (this.worker) {
+      this.worker.onmessage = ({ data }) => {
+        const strips: ImageBitmap[] = data.strips;
+        if (this.pending?.index === data.index && !this.pending!.strips)
+          this.pending!.strips = strips;
+        else strips.forEach((strip) => strip.close());
+      };
+      this.worker.onerror = () => {
+        this.worker?.terminate();
+        this.worker = undefined;
+        this.drop();
+      };
+    }
+    const { canvas, ctx } = surface(...SKY_SIZE);
+    for (const _ of paintSky(ctx, start)) void _;
+    this.view = this.build(start, skyTexture(canvas));
+    if (this.worker) {
+      this.spare = skyTexture(canvas);
+      renderer.initTexture(this.spare);
+    }
+    this.layer(this.view, 0, 1);
+    scene.add(this.view.dome);
+    scene.environment = this.view.light.texture;
+    scene.environmentIntensity = GLOW;
+    parts.scenery.bare = !scenes[start].plants;
+    this.apply();
+  }
+
+  /** `want` is the place to show now and `soon` the one to get ready. */
+  update(frame: number, want: number, soon: number, camera: THREE.Vector3) {
+    if (this.next) this.blend(frame);
+    else if (want !== this.view.index) {
+      if (this.prepare(want)) this.begin();
+    } else this.prepare(soon);
+    this.view.dome.position.copy(camera);
+    this.next?.dome.position.copy(camera);
+  }
+
+  /** Does a little work per call, and is true once the view is ready. */
+  private prepare(index: number) {
+    if (this.pending?.index !== index) {
+      this.drop();
+      this.pending = { index, filled: 0 };
+      if (this.worker) this.worker.postMessage(index);
+      else {
+        const { canvas, ctx } = surface(...SKY_SIZE);
+        this.pending.paint = paintSky(ctx, index);
+        this.pending.canvas = canvas;
+      }
+    }
+    const { pending } = this;
+    if (!pending || pending.view) return !!pending;
+    // Uploading and lighting each get a frame of their own.
+    if (pending.map && !pending.strips) {
+      pending.view = this.build(index, pending.map);
+      return true;
+    }
+    if (pending.strips) {
+      this.fill(pending);
+      return false;
+    }
+    const end = performance.now() + BUDGET;
+    while (pending.paint && performance.now() < end)
+      if (pending.paint.next().done) pending.paint = undefined;
+    if (pending.paint || !pending.canvas) return false;
+    pending.map = skyTexture(pending.canvas);
+    this.renderer.initTexture(pending.map);
+    return false;
+  }
+
+  /** Hands one strip of the sky to the GPU. */
+  private fill(pending: Pending) {
+    const strips = pending.strips!;
+    pending.map ??= this.spare!;
+    this.spare = undefined;
+    const strip = strips[pending.filled];
+    this.renderer.copyTextureToTexture(
+      new THREE.Texture(strip),
+      pending.map,
+      null,
+      new THREE.Vector2(0, pending.filled++ * strip.height),
+    );
+    strip.close();
+    if (pending.filled === strips.length) pending.strips = undefined;
+  }
+
+  private build(index: number, map: THREE.Texture): View {
+    const dome = createSkyDome(map, scenes[index].moon);
+    const surroundings = new THREE.Scene();
+    surroundings.add(dome);
+    const light = this.pmrem.fromScene(surroundings, 0, 1, PLANET_RADIUS * 6);
+    surroundings.remove(dome);
+    return { index, dome, light };
+  }
+
+  private begin() {
+    this.next = this.pending!.view!;
+    this.pending = undefined;
+    this.fade = 0;
+    this.layer(this.view, -2, 1);
+    this.layer(this.next, 0, 0);
+    this.scene.add(this.next.dome);
+    if (scenes[this.next.index].plants) this.parts.scenery.bare = false;
+  }
+
+  private blend(frame: number) {
+    const next = this.next!;
+    this.fade = Math.min(1, this.fade + Math.min(frame, 0.05) / FADE_SECONDS);
+    const t = this.fade * this.fade * (3 - 2 * this.fade);
+    const from = paletteOf(this.view.index);
+    const to = paletteOf(next.index);
+    for (const tone of tones)
+      this.colors[tone].lerpColors(from[tone], to[tone], t);
+    this.colors.ambient = THREE.MathUtils.lerp(from.ambient, to.ambient, t);
+    this.colors.palm = THREE.MathUtils.lerp(from.palm, to.palm, t);
+    this.layer(next, 0, t);
+    // Reflections cannot be mixed, so they dim, swap and come back.
+    this.scene.environmentIntensity = GLOW * (0.25 + 0.75 * Math.abs(1 - 2 * t));
+    if (t >= 0.5) this.scene.environment = next.light.texture;
+    this.apply();
+    if (this.fade < 1) return;
+    this.scene.remove(this.view.dome);
+    this.free(this.view);
+    this.view = next;
+    this.next = undefined;
+    this.parts.scenery.bare = !scenes[next.index].plants;
+  }
+
+  private apply() {
+    const { colors, parts } = this;
+    (this.scene.fog as THREE.Fog).color.copy(colors.fog);
+    this.ground.material.color.copy(colors.ground);
+    this.rim.color.copy(colors.rim);
+    this.sky.groundColor.copy(colors.rim);
+    this.sky.intensity = colors.ambient;
+    parts.palms.light(colors.palm, colors.ambient);
+    parts.scenery.recolor(colors);
+    parts.dust.points.material.uniforms.uColor.value.copy(colors.dust);
+  }
+
+  private layer({ dome }: View, order: number, opacity: number) {
+    dome.renderOrder = order - 2;
+    dome.material.opacity = opacity;
+    for (const moon of dome.children as THREE.Mesh<
+      THREE.BufferGeometry,
+      THREE.Material
+    >[]) {
+      moon.renderOrder = order - 1;
+      moon.material.opacity = opacity;
+    }
+  }
+
+  private free({ dome, light }: View) {
+    dome.traverse((object) => {
+      if (!(object instanceof THREE.Mesh)) return;
+      object.geometry.dispose();
+      if (object !== dome) object.material.map?.dispose();
+      object.material.dispose();
+    });
+    light.dispose();
+    this.recycle(dome.material.map!);
+  }
+
+  private recycle(map: THREE.Texture) {
+    if (this.worker && !this.spare) this.spare = map;
+    else map.dispose();
+  }
+
+  private drop() {
+    if (this.pending?.view) this.free(this.pending.view);
+    else {
+      if (this.pending?.map) this.recycle(this.pending.map);
+      this.pending?.strips?.forEach((strip) => strip.close());
+    }
+    this.pending = undefined;
+  }
+
+  dispose() {
+    this.drop();
+    this.free(this.view);
+    if (this.next) this.free(this.next);
+    this.spare?.dispose();
+    this.pmrem.dispose();
+    this.worker?.terminate();
+  }
+}

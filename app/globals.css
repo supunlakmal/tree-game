@@ -962,6 +962,14 @@ button:disabled .preview {
   text-transform: uppercase;
   color: #ffda70;
 }
+.banner em {
+  display: block;
+  margin: 2px 0 4px;
+  font-size: clamp(15px, 2.2vw, 22px);
+  font-style: normal;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
 @keyframes banner {
   0% {
     opacity: 0;

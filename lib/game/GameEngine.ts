@@ -1,4 +1,4 @@
-import { worlds, type Hud, type Profile } from "./arcade";
+import type { Hud, Profile } from "./arcade";
 import { STEP, Simulation, controls } from "./simulation";
 
 import * as THREE from "three";
@@ -11,8 +11,9 @@ import { DriveAudio } from "./DriveAudio";
 import { CAMERA_FOV, PLANET_RADIUS } from "./config";
 import { DustParticleSystem } from "./dustParticleSystem";
 import { stormAt } from "./worldRules";
-import { createPlanetSurface, createSkyDome } from "./environment";
-import { Scenery, createLens, dustColor } from "./visuals";
+import { Backdrop } from "./backdrop";
+import { sceneAt, scenes } from "./scenes";
+import { Scenery, createLens } from "./visuals";
 
 export interface GameEngineOptions {
   container: HTMLDivElement;
@@ -37,7 +38,6 @@ export class GameEngine {
   private bloom!: UnrealBloomPass;
   private lens!: ReturnType<typeof createLens>;
   private scenery!: Scenery;
-  private environment?: THREE.WebGLRenderTarget;
   private readonly clock = new THREE.Clock();
   private readonly dustSystem = new DustParticleSystem(220);
   private readonly sim: Simulation;
@@ -67,12 +67,12 @@ export class GameEngine {
 
   private resizeHandler?: () => void;
   private visualViewportHandler?: () => void;
-  private skyAssets: ReturnType<typeof createSkyDome> | null = null;
+  private backdrop!: Backdrop;
   private animationId?: number;
   private disposed = false;
 
   constructor(private readonly options: GameEngineOptions) {
-    this.audio = new DriveAudio(options.profile.world);
+    this.audio = new DriveAudio();
     const { world, car, paint } = options.profile;
     this.sim = new Simulation({
       world,
@@ -155,7 +155,7 @@ export class GameEngine {
       }
     });
 
-    this.environment?.dispose();
+    this.backdrop.dispose();
     this.composer.passes.forEach((pass) => pass.dispose());
     this.composer.dispose();
     this.renderer.dispose();
@@ -186,7 +186,7 @@ export class GameEngine {
 
   private initializeScene() {
     this.scene.fog = new THREE.Fog(
-      worlds[this.options.profile.world].fog,
+      0x000000,
       75,
       460,
     );
@@ -263,10 +263,7 @@ export class GameEngine {
   private initializeWorld() {
     this.scene.add(this.sim.planet);
 
-    const world = worlds[this.options.profile.world];
-    const sky = new THREE.HemisphereLight(0x9db9ff, world.rim, world.ambient);
-    sky.position.copy(this.worldUp);
-    const rim = new THREE.DirectionalLight(world.rim, 2.1);
+    const rim = new THREE.DirectionalLight(0xffffff, 2.1);
     rim.position.set(290, 110, PLANET_RADIUS + 118);
     rim.target.position.set(0, 0, PLANET_RADIUS);
     rim.castShadow = true;
@@ -286,27 +283,19 @@ export class GameEngine {
     const moon = new THREE.DirectionalLight(0x9fb8ff, 0.4);
     moon.position.set(-160, 120, PLANET_RADIUS + 150);
     moon.target = rim.target;
-    this.scene.add(sky, rim, moon);
-    this.sim.planet.add(createPlanetSurface(world.ground));
-    this.skyAssets = createSkyDome(this.options.profile.world);
-    const pmrem = new THREE.PMREMGenerator(this.renderer);
-    const surroundings = new THREE.Scene();
-    surroundings.add(this.skyAssets);
-    this.environment = pmrem.fromScene(
-      surroundings,
-      0,
-      1,
-      PLANET_RADIUS * 6,
-    );
-    pmrem.dispose();
-    this.scene.environment = this.environment.texture;
-    this.scene.environmentIntensity = 1.5;
-    this.scene.add(this.skyAssets);
+    this.scene.add(rim, moon);
     this.scene.add(this.dustSystem.points);
-    const { world: place } = this.options.profile;
-    this.dustSystem.points.material.uniforms.uColor.value = dustColor(place);
-    this.scenery = new Scenery(place, this.sim.palms.positions, this.phone);
-    this.sim.planet.add(this.scenery);
+    const { planet, palms } = this.sim;
+    const { world } = this.options.profile;
+    this.scenery = new Scenery(world, palms.positions, this.phone);
+    planet.add(this.scenery);
+    this.backdrop = new Backdrop(
+      this.scene,
+      this.renderer,
+      rim,
+      { planet, palms, scenery: this.scenery, dust: this.dustSystem },
+      world,
+    );
     this.sim.palms.onFall = (tree, heading) =>
       this.scenery.shatter(tree, heading, Math.abs(this.car.speed) * 60);
   }
@@ -429,7 +418,16 @@ export class GameEngine {
     fog.near = 75 - 65 * storm;
     fog.far = 460 - 250 * storm;
     this.animateCamera(frame);
-    this.skyAssets?.position.copy(this.camera.position);
+    const { world } = this.options.profile;
+    const { level } = this.round;
+    const place = sceneAt(world, level);
+    this.audio.root = scenes[place].root;
+    this.backdrop.update(
+      frame,
+      place,
+      sceneAt(world, level + 1),
+      this.camera.position,
+    );
     this.composer.render(frame);
     // The car eases from the camera position, so the shake must not stick.
     this.camera.position.copy(this.steady);

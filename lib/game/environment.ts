@@ -5,12 +5,11 @@ import {
   TREE_COUNT,
 } from "./config";
 import {
-  SKY,
   createGroundMaps,
   createMoonTexture,
-  createNightSkyTexture,
 } from "./noise";
-import { worlds } from "./arcade";
+import { scenes } from "./scenes";
+import { SKY } from "./sky";
 
 export function createPlanetSurface(color: number) {
   const { shade, surface } = createGroundMaps();
@@ -34,7 +33,7 @@ export function createPlanetSurface(color: number) {
   return ground;
 }
 
-export function createSkyDome(world: number) {
+export function createSkyDome(map: THREE.Texture, hasMoon: boolean) {
   const geometry = new THREE.SphereGeometry(PLANET_RADIUS * 4, 64, 64);
   // Spend the whole texture on the strip around the horizon.
   const uv = geometry.attributes.uv;
@@ -46,14 +45,16 @@ export function createSkyDome(world: number) {
   const dome = new THREE.Mesh(
     geometry,
     new THREE.MeshBasicMaterial({
-      map: createNightSkyTexture(world),
+      map,
       side: THREE.BackSide,
+      // One sky fades in over another when the place changes.
+      transparent: true,
       fog: false,
       depthWrite: false,
     }),
   );
   dome.rotation.x = Math.PI / 2;
-  if (world !== 5) {
+  if (hasMoon) {
     const moon = new THREE.Mesh(
       new THREE.PlaneGeometry(760, 760),
       new THREE.MeshBasicMaterial({
@@ -229,8 +230,20 @@ export class PalmField extends THREE.InstancedMesh {
   get positions() {
     return this.trees.map((tree) => tree.position);
   }
-  private normalColor = new THREE.Color(0xffffff);
-  private goldColor = new THREE.Color(9, 4.2, 0.35);
+  private shade = 1;
+  private goldColor = new THREE.Color();
+  private paint = new THREE.Color();
+  /** Fit the palms to the light of the place. */
+  light(palm: number, ambient: number) {
+    this.shade = palm;
+    // Gold has to stand out even in the darkest places.
+    this.goldColor.setRGB(9, 4.2, 0.35).multiplyScalar(0.8 / ambient);
+  }
+  private colorOf(tree: THREE.Object3D) {
+    return tree.userData.gold
+      ? this.goldColor
+      : this.paint.copy(tree.userData.tint).multiplyScalar(this.shade);
+  }
   constructor(world: number) {
     super(
       palmGeometry(),
@@ -240,9 +253,7 @@ export class PalmField extends THREE.InstancedMesh {
       }),
       TREE_COUNT,
     );
-    this.normalColor.setScalar(worlds[world].palm);
-    // Gold has to stand out even in the darkest worlds.
-    this.goldColor.multiplyScalar(0.8 / worlds[world].ambient);
+    this.light(scenes[world].palm, scenes[world].ambient);
     this.castShadow = true;
     this.frustumCulled = false;
     this.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
@@ -279,7 +290,7 @@ export class PalmField extends THREE.InstancedMesh {
         0.82 + shade * 0.38,
         0.86 + shade * 0.22,
         0.82 + (1 - shade) * 0.24,
-      ).multiply(this.normalColor);
+      );
       this.trees.push(tree);
     }
   }
@@ -322,10 +333,7 @@ export class PalmField extends THREE.InstancedMesh {
       this.sway.makeRotationY(
         0.05 + 0.045 * Math.sin(phase) + 0.018 * Math.sin(phase * 3.7),
       );
-      this.setColorAt(
-        this.count,
-        tree.userData.gold ? this.goldColor : tree.userData.tint,
-      );
+      this.setColorAt(this.count, this.colorOf(tree));
       this.setMatrixAt(
         this.count++,
         this.transform.multiplyMatrices(tree.matrix, this.sway),
@@ -365,10 +373,7 @@ export class PalmField extends THREE.InstancedMesh {
           this.tumble.makeRotationAxis(fall.axis!, Math.min(1.5, seconds * 2.9)),
         )
         .scale(this.fallScale.setScalar(shrink));
-      this.setColorAt(
-        this.count,
-        tree.userData.gold ? this.goldColor : tree.userData.tint,
-      );
+      this.setColorAt(this.count, this.colorOf(tree));
       this.setMatrixAt(
         this.count++,
         this.transform.multiplyMatrices(tree.matrix, this.sway),

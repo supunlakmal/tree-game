@@ -110,7 +110,7 @@ export default function Garage({ name }: { name: string }) {
         {missions && <Missions state={missions} />}
         {(["car", "world"] as const).map((key) => (
           <div key={key}>
-            <small>{key === "car" ? "Car · top speed" : "World"}</small>
+            <small>{key === "car" ? "Car · top speed" : "World · where you start and how it drives"}</small>
             <div className="choices">
               {(key === "car" ? cars : worlds).map((item, i) => {
                 const owned = driver.owned.includes(item.name);

@@ -3,9 +3,11 @@ import { GAME_DURATION_SECONDS } from "@/lib/game/config";
 import { Ticker } from "./Ticker";
 import { Tips } from "./Tips";
 import { levelAt } from "@/lib/game/levels";
+import { sceneAt, scenes } from "@/lib/game/scenes";
 
 interface RaceHudProps {
   hud: Hud | null;
+  world: number;
   topSpeed: number;
   replay: boolean;
   muted: boolean;
@@ -17,6 +19,7 @@ interface RaceHudProps {
 
 export function RaceHud({
   hud,
+  world,
   topSpeed,
   replay,
   muted,
@@ -120,6 +123,7 @@ export function RaceHud({
           key={"level" + level} role="status"
         >
           <b>{boss ? "Boss" : "Level " + level}</b>
+          <em>{scenes[sceneAt(world, level)].place}</em>
           +{levelAt(level - 1).bonusSeconds}s · {goal.label}
         </div>
       )}

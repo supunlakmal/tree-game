@@ -2,8 +2,6 @@ import type { Cue } from "./arcade";
 import { Synth } from "./synth";
 
 const STEP = 60 / 112 / 4;
-// One root note per world.
-const roots = [55, 49, 51.91, 58.27, 46.25, 43.65];
 
 // Fetch during setup, but unlock Web Audio only from a driving gesture.
 function loadClip(name: string) {
@@ -67,7 +65,8 @@ export class DriveAudio {
   private nextStep = 0;
   private ending?: ReturnType<typeof setTimeout>;
 
-  constructor(private world: number) {}
+  /** Root note of the music. It follows the place on screen. */
+  root = 55;
 
   private skidClip = loadClip("skid");
   private skid?: ReturnType<typeof loop>;
@@ -179,7 +178,7 @@ export class DriveAudio {
       this.band.step(
         this.step++,
         this.nextStep,
-        roots[this.world] ?? roots[0],
+        this.root,
         multiplier,
         boss,
       );

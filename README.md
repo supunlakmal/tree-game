@@ -6,7 +6,8 @@ An arcade driving game built with Next.js and Three.js. Smash palms to buy time,
 
 ## How it plays
 - A run starts with 60 seconds. Palms add time, patrols take 4 seconds away, and the run ends at zero.
-- Six worlds, each with its own rule, and three cars. Both are bought with coins earned in runs.
+- Every level fades to a new place: ten in all, from a neon city to the moon.
+- Six worlds, each with its own rule, and three cars. The chosen world sets the first place and how the car drives. Both are bought with coins earned in runs.
 - Three daily missions, the same for everyone, changing at midnight UTC.
 - Keyboard: `WASD` or arrow keys, `Esc` to pause. Touch devices get on-screen buttons.
 
