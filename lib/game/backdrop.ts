@@ -90,6 +90,7 @@ export class Backdrop {
   private worker = startWorker();
   /** The sky not on screen. Two take turns, as making one stalls the game. */
   private spare?: THREE.Texture;
+  private readonly kept = new Map<string, THREE.Material>();
 
   constructor(
     private readonly scene: THREE.Scene,
@@ -203,11 +204,24 @@ export class Backdrop {
     pending.map ??= this.spare!;
     this.spare = undefined;
     const strip = strips[pending.filled];
-    this.renderer.copyTextureToTexture(
-      new THREE.Texture(strip),
+    // copyTextureToTexture() would do, but it waits for the GPU and stalls.
+    const gl = this.renderer.getContext();
+    const { __webglTexture: texture } = this.renderer.properties.get(
       pending.map,
-      null,
-      new THREE.Vector2(0, pending.filled++ * strip.height),
+    ) as { __webglTexture: WebGLTexture };
+    this.renderer.state.bindTexture(gl.TEXTURE_2D, texture);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
+    const top = pending.filled++ * strip.height;
+    gl.texSubImage2D(
+      gl.TEXTURE_2D,
+      0,
+      0,
+      top,
+      gl.RGBA,
+      gl.UNSIGNED_BYTE,
+      strip,
     );
     strip.close();
     if (pending.filled === strips.length) pending.strips = undefined;
@@ -308,7 +322,11 @@ export class Backdrop {
       if (!(object instanceof THREE.Mesh)) return;
       object.geometry.dispose();
       if (object !== dome) object.material.map?.dispose();
-      object.material.dispose();
+      // The first sky and moon stay, or their shaders would be built again
+      // for every place.
+      const kind = object === dome ? "dome" : "moon";
+      if (this.kept.has(kind)) object.material.dispose();
+      else this.kept.set(kind, object.material);
     });
     light.dispose();
     this.recycle(dome.material.map!);
@@ -333,6 +351,7 @@ export class Backdrop {
     this.free(this.view);
     if (this.next) this.free(this.next);
     this.spare?.dispose();
+    this.kept.forEach((material) => material.dispose());
     this.pmrem.dispose();
     this.worker?.terminate();
   }

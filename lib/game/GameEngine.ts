@@ -200,6 +200,9 @@ export class GameEngine {
   private initializeRenderer() {
     const { container } = this.options;
 
+    // Checking waits for the GPU, which shows as a stutter.
+    this.renderer.debug.checkShaderErrors =
+      process.env.NODE_ENV !== "production";
     this.renderer.domElement.style.width = "100%";
     this.renderer.domElement.style.height = "100%";
     // Render in high dynamic range so only real light sources bloom.
@@ -371,6 +374,8 @@ export class GameEngine {
     const frame = this.clock.getDelta();
     this.frameTime += frame;
     this.frames++;
+    // Two worlds are drawn for a moment. That says nothing about the device.
+    if (this.portal.open) this.frameTime = this.frames = 0;
     if (this.frameTime >= 1.5) {
       const fps = this.frames / this.frameTime;
       const next = THREE.MathUtils.clamp(

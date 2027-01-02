@@ -173,15 +173,15 @@ export class Portal {
     return true;
   }
 
-  /** Prepares the shaders, so the first portal does not stall the game. */
+  /** Draws everything once, so the first portal does not stall the game. */
   warm(
     renderer: THREE.WebGLRenderer,
     target: THREE.WebGLRenderTarget,
     camera: THREE.Camera,
   ) {
     renderer.setRenderTarget(target);
-    renderer.compile(this.mask, camera);
-    renderer.compile(this.rim, camera);
+    renderer.render(this.mask, camera);
+    renderer.render(this.rim, camera);
     renderer.setRenderTarget(null);
   }
 
