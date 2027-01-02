@@ -10,12 +10,14 @@ export class Mirror {
   readonly uniforms: Record<string, { value: unknown }>;
   private readonly strength = { value: 0 };
   private readonly flip = { value: new THREE.Matrix4() };
-  private readonly picture = new THREE.WebGLRenderTarget(1, 1, {
-    type: THREE.HalfFloatType,
-  });
+  readonly picture = new THREE.WebGLRenderTarget(1, 1);
   private readonly eye = new THREE.PerspectiveCamera();
   private readonly ahead = new THREE.Vector3();
   private readonly top = new THREE.Vector3();
+  /** From the planet to the last drawn picture. */
+  private readonly drawn = new THREE.Matrix4();
+  private readonly toPlanet = new THREE.Matrix4();
+  private turn = false;
 
   constructor() {
     this.uniforms = {
@@ -37,6 +39,7 @@ export class Mirror {
     renderer: THREE.WebGLRenderer,
     scene: THREE.Scene,
     camera: THREE.PerspectiveCamera,
+    planet: THREE.Object3D,
     hidden: THREE.Object3D[],
     on: boolean,
     frame: number,
@@ -44,9 +47,23 @@ export class Mirror {
     const ease = 1 - Math.exp(-6 * frame);
     this.strength.value += ((on ? 1 : 0) - this.strength.value) * ease;
     if (this.strength.value < 0.01) this.strength.value = 0;
-    if (!this.strength.value) return;
+    if (!this.strength.value) {
+      this.turn = false;
+      return;
+    }
     const { eye, ahead, top } = this;
     camera.updateMatrixWorld();
+    planet.updateMatrixWorld();
+    this.toPlanet
+      .copy(planet.matrixWorld)
+      .invert()
+      .multiply(camera.matrixWorld);
+    // Every second picture is enough, as the old one moves with the ground.
+    this.turn = !this.turn;
+    if (!this.turn) {
+      this.flip.value.multiplyMatrices(this.drawn, this.toPlanet);
+      return;
+    }
     eye.position.copy(camera.position);
     eye.position.z = 2 * PLANET_RADIUS - camera.position.z;
     camera.getWorldDirection(ahead).setZ(-ahead.z);
@@ -60,9 +77,10 @@ export class Mirror {
     eye.projectionMatrix.copy(camera.projectionMatrix);
     eye.projectionMatrixInverse.copy(camera.projectionMatrixInverse);
     eye.updateMatrixWorld();
-    this.flip.value
+    this.drawn
       .multiplyMatrices(eye.projectionMatrix, eye.matrixWorldInverse)
-      .multiply(camera.matrixWorld);
+      .multiply(planet.matrixWorld);
+    this.flip.value.multiplyMatrices(this.drawn, this.toPlanet);
     const shown = hidden.map(({ visible }) => visible);
     for (const object of hidden) object.visible = false;
     const { shadowMap } = renderer;

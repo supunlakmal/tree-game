@@ -18,7 +18,11 @@ export class Sharpness {
   /** Never goes back above this, as it was too slow before. */
   private limit = 1;
 
-  constructor(public level: number) {
+  constructor(
+    public level: number,
+    /** How sharp it may get again by itself. */
+    private readonly most = 1,
+  ) {
     this.level = Math.min(1, Math.max(LOWEST, level || 1));
   }
 
@@ -48,7 +52,7 @@ export class Sharpness {
       this.level = Math.max(LOWEST, before - (fps < 30 ? 0.24 : 0.12));
       this.slow = 0;
     } else if (this.steady >= 7) {
-      this.level = Math.max(before, Math.min(this.limit, before + 0.1));
+      this.level = Math.max(before, Math.min(this.limit, this.most, before + 0.1));
       this.steady = 0;
     }
     return this.level !== before;

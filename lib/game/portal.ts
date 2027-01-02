@@ -29,7 +29,6 @@ export class Portal {
   readonly group = new THREE.Group();
   /** The next world, drawn small. */
   readonly picture = new THREE.WebGLRenderTarget(1, 1, {
-    type: THREE.HalfFloatType,
     resolveDepthBuffer: false,
   });
   private readonly center = new THREE.Vector3();

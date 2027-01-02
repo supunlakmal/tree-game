@@ -12,6 +12,15 @@ beforeEach(() => {
     },
   });
 });
+/** A device whose graphics card is the limit: less to draw is faster. */
+const weak = (quality: Quality, seconds: number, full: number) => {
+  for (let t = 0; t < seconds; ) {
+    const { level } = quality.sharpness;
+    const frame = (1 / full) * level ** 2 * (0.6 + 0.1 * quality.effects);
+    quality.add(Math.max(1 / 60, frame));
+    t += Math.max(1 / 60, frame);
+  }
+};
 /** Runs for some seconds at a speed. */
 const run = (quality: Quality, seconds: number, fps: number) => {
   for (let t = 0; t < seconds * fps; t++) quality.add(1 / fps);
@@ -30,21 +39,39 @@ test("a slower screen is not mistaken for a slow device", () => {
   assert.equal(quality.effects, FULL);
 });
 
-test("a slow device loses effects before sharpness", () => {
+test("a slow device gets softer first, then loses effects", () => {
   const quality = new Quality(false, "auto", 1);
   run(quality, 1, 60);
-  run(quality, 6, 40);
-  assert.equal(quality.effects, FULL - 1);
-  assert.equal(quality.sharpness.level, 1);
-  run(quality, 30, 40);
-  assert.equal(quality.effects, 0);
-  assert.ok(quality.sharpness.level < 1);
+  weak(quality, 6, 20);
+  assert.equal(quality.effects, FULL);
+  assert.equal(quality.sharpness.level, 0.85);
+  weak(quality, 60, 20);
+  assert.equal(quality.sharpness.level, 0.75);
+  assert.ok(quality.effects < FULL);
+  const steady = quality.effects;
+  weak(quality, 60, 20);
+  assert.ok(Math.abs(quality.effects - steady) <= 1);
+});
+
+test("a computer busy with something else keeps the nicer picture", () => {
+  const quality = new Quality(false, "auto", 1);
+  run(quality, 2, 60);
+  run(quality, 60, 40);
+  assert.equal(quality.effects, FULL);
+  assert.equal(quality.sharpness.level, 0.85);
+  store.set("palmageddon-sharpness", "0.75");
+  const soft = new Quality(false, "auto", 1);
+  run(soft, 2, 60);
+  run(soft, 40, 40);
+  assert.equal(soft.effects, FULL);
 });
 
 test("effects come back after a busy moment, but only once", () => {
+  store.set("palmageddon-sharpness", "0.75");
   const quality = new Quality(false, "auto", 1);
   run(quality, 2, 60);
   run(quality, 5, 40);
+  assert.equal(quality.effects, FULL - 1);
   run(quality, 14, 60);
   assert.equal(quality.effects, FULL);
   run(quality, 5, 40);
@@ -56,6 +83,10 @@ test("it is remembered for the day and tried again on the next", () => {
   store.set("wreckwood-effects", "2/10");
   assert.equal(new Quality(false, "auto", 10).effects, 2);
   assert.equal(new Quality(false, "auto", 11).effects, 3);
+  store.set("wreckwood-effects", "4/10");
+  store.set("palmageddon-sharpness", "0.75");
+  assert.equal(new Quality(false, "auto", 10).sharpness.level, 0.75);
+  assert.ok(new Quality(false, "auto", 11).sharpness.level > 0.8);
 });
 
 test("the player's choice wins", () => {

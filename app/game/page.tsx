@@ -304,7 +304,10 @@ export default function Game() {
             {failed ? (
               <>
                 <h2>Graphics unavailable</h2>
-                <p>Enable WebGL 2 and hardware acceleration, then try again.</p>
+                <p>
+                  This device or browser cannot show the game. Please update
+                  your browser or try another device.
+                </p>
               </>
             ) : (
               <RaceResults

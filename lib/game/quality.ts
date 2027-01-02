@@ -36,12 +36,17 @@ export const MOTION = 2;
 const PERIOD = 1.5;
 /** Seconds. The whole computer was busy; see sharpness.ts. */
 const STALL = 0.25;
+/** About a minute. */
+const REST = 40;
 /** Frames that show how fast the screen itself is. */
 const RUN = 8;
 
+/** Sharpness to try before any effect has to go. The eye hardly sees it. */
+const SOFTER = [0.85, 0.75];
+
 /**
- * Keeps the game smooth. Slow devices first lose extra effects, which costs
- * no time to switch, and only then sharpness, which does.
+ * Keeps the game smooth. Slow devices first draw a little less sharp, then
+ * lose extra effects one by one, and only then get really soft.
  */
 export class Quality {
   readonly sharpness: Sharpness;
@@ -51,6 +56,10 @@ export class Quality {
   private frames = 0;
   private slow = 0;
   private steady = 0;
+  /** Periods to leave everything as it is. */
+  private rest = 0;
+  /** What it was like before the last steps down, to see if they helped. */
+  private before?: { average: number; effects: number; steps: number };
   private recent: number[] = [];
   /** How often each level was too slow in this run. */
   private readonly failed = [0, 0, 0, 0, 0];
@@ -66,13 +75,17 @@ export class Quality {
       choice === "high"
         ? 1
         : Number(read(SHARPNESS)) || (phone ? 0.85 : 1),
+      // On computers the effects come back first.
+      phone ? 1 : SOFTER[1],
     );
     const [level, day] = (read(EFFECTS) ?? "").split("/").map(Number);
     const known = Number.isInteger(level) && Number.isInteger(day);
+    this.effects = known ? Math.min(FULL, Math.max(0, level)) : FULL;
     // Another day, another try: something else may have slowed the computer.
-    this.effects = known
-      ? Math.min(FULL, Math.max(0, level) + (day === today ? 0 : 1))
-      : FULL;
+    if (known && day !== today && !phone) {
+      if (this.effects < FULL) this.effects++;
+      else this.sharpness.level = Math.min(1, this.sharpness.level + 0.1);
+    }
     this.day = today;
     this.pick(choice);
   }
@@ -100,7 +113,7 @@ export class Quality {
     if (this.choice === "high") return;
     if (!this.effects) {
       if (!this.sharpness.add(frame)) {
-        if (this.phone || this.sharpness.level < 1 || frame > STALL) return;
+        if (this.phone || this.sharpness.level < 0.75 || frame > STALL) return;
         this.time += frame;
         this.frames++;
         if (this.time < PERIOD) return;
@@ -128,10 +141,34 @@ export class Quality {
     if (this.time < PERIOD) return;
     const average = this.time / this.frames;
     this.time = this.frames = 0;
+    if (this.rest-- > 0) return;
     const late = average > this.best * 1.14;
     this.slow = late ? this.slow + 1 : 0;
+    if (!late) this.before = undefined;
     if (this.slow < 3) return late ? undefined : this.recover();
     this.slow = this.steady = 0;
+    const { before } = this;
+    if (before && before.steps > 1) {
+      this.before = undefined;
+      if (average > before.average * 0.93) {
+        // Something else slows the computer down, so the nicer picture stays.
+        this.rest = REST;
+        if (before.effects > this.effects)
+          return this.step(before.effects - this.effects);
+        return;
+      }
+    }
+    this.before ??= { average, effects: this.effects, steps: 0 };
+    this.before.steps++;
+    const softer = SOFTER.find((level) => level < this.sharpness.level - 0.01);
+    if (softer) {
+      this.sharpness.level = softer;
+      // So much less to draw that it shows at once whether it helps.
+      this.before.steps = 2;
+      write(SHARPNESS, softer.toFixed(2));
+      write(EFFECTS, this.effects + "/" + this.day);
+      return "sharpness";
+    }
     this.failed[this.effects]++;
     return this.step(-1);
   }

@@ -1,6 +1,8 @@
 import * as THREE from "three";
 import { FullScreenQuad } from "three/addons/postprocessing/Pass.js";
 
+import { exactPicture } from "./picture";
+
 /** Patterns for the ground, made by the graphics card from noise. */
 export const soils = [
   "earth",
@@ -151,7 +153,7 @@ export class SoilMaker {
   /** Red is height, green roughness, blue shade and alpha standing water. */
   make(soil: Soil, wet: number) {
     const target = new THREE.WebGLRenderTarget(this.size, this.size, {
-      type: THREE.HalfFloatType,
+      ...exactPicture(this.renderer),
       depthBuffer: false,
       generateMipmaps: true,
       minFilter: THREE.LinearMipMapLinearFilter,

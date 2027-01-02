@@ -11,6 +11,7 @@ import { Backdrop } from "./backdrop";
 import { Cinema } from "./cinema";
 import { TreeShade } from "./environment";
 import { Mirror } from "./mirror";
+import { brightPicture } from "./picture";
 import { Portal, PortalPass } from "./portal";
 import { scenes } from "./scenes";
 import type { Side } from "./trip";
@@ -235,6 +236,9 @@ export class GameEngine {
           side === undefined ? undefined : this.sim.trip.doors[side].place,
         ),
     );
+    // Before they are first used.
+    for (const { picture } of [this.mirror, ...this.portals])
+      Object.assign(picture.texture, brightPicture(this.renderer));
     this.cinema = new Cinema(
       this.renderer,
       this.view,
@@ -280,7 +284,7 @@ export class GameEngine {
     use.shade = use.shafts = effects >= SHADE;
     use.motion = effects >= MOTION && !this.reduce;
     // The glow goes before the shadows.
-    use.glow = level >= 0.8;
+    use.glow = level >= 0.7;
     // Switching shadow maps off would rebuild every shader. This only stops
     // drawing them and makes them clear.
     this.renderer.shadowMap.autoUpdate = level >= 0.7;
@@ -532,6 +536,7 @@ export class GameEngine {
       this.renderer,
       this.scene,
       this.camera,
+      this.sim.planet,
       [ground, this.scenery, this.shade, this.sim.fx, this.air.points],
       this.quality.effects >= MIRROR &&
         wet > 0 &&

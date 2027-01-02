@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { FullScreenQuad } from "three/addons/postprocessing/Pass.js";
+import { brightPicture } from "./picture";
 import type { PortalPass } from "./portal";
 
 // Turns the drawn world into the final picture, as a camera and a film lab
@@ -46,8 +47,8 @@ const pass = (uniforms: Uniforms, fragmentShader: string, add = false) =>
     blending: add ? THREE.AdditiveBlending : THREE.NoBlending,
   });
 
-const buffer = (type: THREE.TextureDataType = THREE.HalfFloatType) =>
-  new THREE.WebGLRenderTarget(1, 1, { type, depthBuffer: false });
+const buffer = (options: THREE.RenderTargetOptions = {}) =>
+  new THREE.WebGLRenderTarget(1, 1, { ...options, depthBuffer: false });
 
 /** Everything that changes from place to place or from moment to moment. */
 export interface Film {
@@ -76,9 +77,9 @@ export class Cinema {
     contrast: 0,
   };
 
-  private readonly glows = Array.from({ length: GLOWS }, () => buffer());
-  private readonly shade = [0, 1].map(() => buffer(THREE.UnsignedByteType));
-  private readonly shafts = [0, 1].map(() => buffer(THREE.UnsignedByteType));
+  private readonly glows: THREE.WebGLRenderTarget[];
+  private readonly shade = [0, 1].map(() => buffer());
+  private readonly shafts = [0, 1].map(() => buffer());
   private readonly quad = new FullScreenQuad();
   private readonly bright: THREE.ShaderMaterial;
   private readonly shrink: THREE.ShaderMaterial;
@@ -107,8 +108,10 @@ export class Cinema {
     /** Phones keep to what needs no depth. */
     private readonly phone: boolean,
   ) {
+    const bright = brightPicture(renderer);
+    this.glows = Array.from({ length: GLOWS }, () => buffer(bright));
     this.target = new THREE.WebGLRenderTarget(1, 1, {
-      type: THREE.HalfFloatType,
+      ...bright,
       samples: 2,
       resolveDepthBuffer: !phone,
       depthTexture: phone ? null : new THREE.DepthTexture(1, 1),
@@ -350,7 +353,7 @@ export class Cinema {
         light = dot(color, EYE);
         color += uLow * (1.0 - light) * (1.0 - light);
         color *= mix(vec3(1.0), uHigh, light);
-        color *= 1.0 - 0.16 * smoothstep(0.35, 0.95, length(vUv - 0.5) * 1.15);
+        color *= 1.0 - 0.1 * smoothstep(0.35, 0.95, length(vUv - 0.5) * 1.15);
         gl_FragColor = vec4(color, 1.0);
       }
     `);
