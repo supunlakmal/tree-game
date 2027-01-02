@@ -434,7 +434,8 @@ const grounds: [Soil, number][] = [
   ["street", 0.9],
   ["sand", 0],
   ["snow", 0.6],
-  ["rock", 0.2],
+  // Dry, or a puddle in the red light could pass for lava.
+  ["rock", 0],
   ["crater", 0],
   ["street", 0.8],
   ["sand", 0],

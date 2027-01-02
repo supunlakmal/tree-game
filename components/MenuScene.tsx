@@ -29,13 +29,15 @@ export default function MenuScene() {
     let frame = requestAnimationFrame(function draw(now) {
       const dt = Math.min(0.05, (now - last) / 1000);
       last = now;
-      const { clientWidth: w, clientHeight: h } = canvas.current!;
-      if (canvas.current!.width !== w || canvas.current!.height !== h)
-        Object.assign(canvas.current!, { width: w, height: h });
+      // The picture can be gone just before this effect is cleaned up.
+      if (!canvas.current || !scene.current) return;
+      const { clientWidth: w, clientHeight: h } = canvas.current;
+      if (canvas.current.width !== w || canvas.current.height !== h)
+        Object.assign(canvas.current, { width: w, height: h });
       at.x += (aim.x - at.x) * (1 - Math.exp(-3 * dt));
       at.y += (aim.y - at.y) * (1 - Math.exp(-3 * dt));
-      scene.current!.style.setProperty("--x", (-at.x * 22).toFixed(2) + "px");
-      scene.current!.style.setProperty("--y", (-at.y * 12).toFixed(2) + "px");
+      scene.current.style.setProperty("--x", (-at.x * 22).toFixed(2) + "px");
+      scene.current.style.setProperty("--y", (-at.y * 12).toFixed(2) + "px");
       context.clearRect(0, 0, w, h);
       context.globalCompositeOperation = "lighter";
       for (const ember of embers) {

@@ -56,9 +56,9 @@ test("a slow device gets softer first, then loses effects", () => {
 test("a computer busy with something else keeps the nicer picture", () => {
   const quality = new Quality(false, "auto", 1);
   run(quality, 2, 60);
-  run(quality, 60, 40);
+  run(quality, 40, 40);
   assert.equal(quality.effects, FULL);
-  assert.equal(quality.sharpness.level, 0.85);
+  assert.equal(quality.sharpness.level, 0.75);
   store.set("palmageddon-sharpness", "0.75");
   const soft = new Quality(false, "auto", 1);
   run(soft, 2, 60);

@@ -36,8 +36,8 @@ export const MOTION = 2;
 const PERIOD = 1.5;
 /** Seconds. The whole computer was busy; see sharpness.ts. */
 const STALL = 0.25;
-/** About a minute. */
-const REST = 40;
+/** About half a minute. */
+const REST = 20;
 /** Frames that show how fast the screen itself is. */
 const RUN = 8;
 
@@ -163,8 +163,6 @@ export class Quality {
     const softer = SOFTER.find((level) => level < this.sharpness.level - 0.01);
     if (softer) {
       this.sharpness.level = softer;
-      // So much less to draw that it shows at once whether it helps.
-      this.before.steps = 2;
       write(SHARPNESS, softer.toFixed(2));
       write(EFFECTS, this.effects + "/" + this.day);
       return "sharpness";

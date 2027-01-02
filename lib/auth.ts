@@ -1,3 +1,5 @@
+import "./storage";
+
 const USERNAME_STORAGE_KEY = 'game_username'
 
 /**
