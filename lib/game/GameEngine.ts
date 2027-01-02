@@ -269,6 +269,11 @@ export class GameEngine {
     }
   }
 
+  private placePalms() {
+    const { palms, planet, windTime } = this.sim;
+    palms.draw(planet, windTime, this.car.angle, this.camera);
+  }
+
   /** Drops effects that are too heavy at the current sharpness. */
   private trim() {
     const { level } = this.sharpness;
@@ -390,6 +395,9 @@ export class GameEngine {
       .addScaledVector(initialForward, 95);
     this.camera.lookAt(initialLookTarget);
     this.scene.add(this.portal.group);
+    // Before the first drawing, or the colours of the trees would reach the
+    // GPU too late and the trees would stay black without shadows.
+    this.placePalms();
     this.view.warm(this.renderer, this.composer.renderTarget1);
     this.trim();
   }
@@ -461,12 +469,7 @@ export class GameEngine {
     } else {
       this.sim.idle(frame);
     }
-    this.sim.palms.draw(
-      this.sim.planet,
-      this.sim.windTime,
-      this.car.angle,
-      this.camera,
-    );
+    this.placePalms();
     this.car.animate(frame);
     this.scenery.update(frame, this.car, this.sim.planet);
     this.powerUps.update(frame, this.encounters.driver);
