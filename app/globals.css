@@ -810,15 +810,6 @@ h2 {
   transform-origin: left;
   transition: transform 0.12s linear;
 }
-.gauge--nitro {
-  --tone: #63eeff;
-}
-.gauge--shield {
-  --tone: #5cffb1;
-}
-.gauge--magnet {
-  --tone: #f98bff;
-}
 .total {
   font: var(--display);
   font-size: 68px;
@@ -1041,6 +1032,149 @@ button:disabled .preview {
 }
 .point--drift {
   color: #ff9d3d;
+}
+/* Powers: a dark glass badge with a ring that runs out. */
+.power--nitro {
+  --tone: #4cc8ff;
+}
+.power--magnet {
+  --tone: #f98bff;
+}
+.power--shield {
+  --tone: #5cffb1;
+}
+.power--blast {
+  --tone: #ff8448;
+}
+.power--ramp {
+  --tone: #ffc54a;
+}
+.power-icon {
+  width: 1em;
+  height: 1em;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.9;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.badges {
+  position: absolute;
+  left: 4vw;
+  bottom: calc(max(26px, env(safe-area-inset-bottom)) + 8px);
+  display: flex;
+  pointer-events: none;
+}
+.badge {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  width: 0;
+  height: 62px;
+  margin-right: 0;
+  overflow: hidden;
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(26px) scale(0.8);
+  border: 1px solid transparent;
+  border-radius: 32px;
+  color: var(--tone);
+  background:
+    radial-gradient(
+        circle at 30px 50%,
+        color-mix(in srgb, var(--tone) 32%, transparent),
+        transparent 62px
+      )
+      padding-box,
+    linear-gradient(160deg, #1b2438e8, #070b16f0) padding-box,
+    linear-gradient(
+        150deg,
+        color-mix(in srgb, var(--tone) 75%, white),
+        #ffffff1c 45%,
+        color-mix(in srgb, var(--tone) 40%, transparent)
+      )
+      border-box;
+  transition:
+    width 0.34s cubic-bezier(0.2, 1.3, 0.4, 1),
+    margin 0.34s,
+    opacity 0.22s,
+    transform 0.34s cubic-bezier(0.2, 1.5, 0.4, 1),
+    visibility 0s 0.34s;
+}
+.badge--on {
+  width: 142px;
+  margin-right: 9px;
+  opacity: 1;
+  visibility: visible;
+  transform: none;
+  transition-delay: 0s;
+  box-shadow: 0 8px 26px #0008, 0 0 22px color-mix(in srgb, var(--tone) 28%, transparent);
+}
+.badge > svg:first-child {
+  flex: none;
+  width: 50px;
+  height: 50px;
+  margin-left: 5px;
+  transform: rotate(-90deg);
+  fill: none;
+  stroke-width: 3.5;
+}
+.badge circle {
+  stroke: #ffffff1f;
+}
+.badge circle + circle {
+  stroke: var(--tone);
+  stroke-linecap: round;
+  filter: drop-shadow(0 0 4px var(--tone));
+  transition: stroke-dasharray 0.12s linear;
+}
+.badge .power-icon {
+  position: absolute;
+  left: 17px;
+  top: 17px;
+  width: 26px;
+  height: 26px;
+}
+.badge small {
+  display: block;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: #ffffffb0;
+}
+.badge b {
+  display: block;
+  margin-top: 2px;
+  font: var(--display);
+  font-size: 23px;
+  line-height: 1;
+  color: #fff;
+}
+.badge--ending {
+  animation: ending 0.5s ease-in-out infinite alternate;
+}
+@keyframes ending {
+  to {
+    opacity: 0.55;
+  }
+}
+.point[class*="power--"] {
+  display: flex;
+  align-items: center;
+  gap: 0.3em;
+  color: #fff;
+  text-shadow: 0 0 24px var(--tone), 0 3px 0 #0006;
+}
+.point .power-icon {
+  width: 1.5em;
+  height: 1.5em;
+  padding: 0.26em;
+  border-radius: 50%;
+  color: var(--tone);
+  background: #070b16d9;
+  box-shadow: 0 0 0 2px var(--tone), 0 0 26px var(--tone);
 }
 .point--pickup {
   color: #63eeff;
@@ -1652,5 +1786,59 @@ dialog::backdrop {
   }
   .impact {
     display: none;
+  }
+}
+
+/* Small badges under the counters, clear of thumbs and the speedometer. */
+@media (any-pointer: coarse), (max-width: 620px) {
+  .badges {
+    bottom: auto;
+    top: calc(max(18px, env(safe-area-inset-top)) + 235px);
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0;
+  }
+  .badge {
+    width: 0;
+    height: 0;
+  }
+  .badge--on {
+    width: 46px;
+    height: 46px;
+    margin: 0 0 7px;
+  }
+  .badge > svg:first-child {
+    width: 40px;
+    height: 40px;
+    margin-left: 2px;
+  }
+  .badge .power-icon {
+    left: 13px;
+    top: 9px;
+    width: 18px;
+    height: 18px;
+  }
+  .badge span {
+    position: absolute;
+    inset: auto 0 4px;
+    text-align: center;
+  }
+  .badge small {
+    position: absolute;
+    clip-path: inset(50%);
+  }
+  .badge b {
+    margin: 0;
+    font-size: 11px;
+  }
+}
+@media (max-height: 540px) and (orientation: landscape) {
+  .badges {
+    top: 12px;
+    left: calc(4vw + 150px);
+    flex-direction: row;
+  }
+  .badge--on {
+    margin: 0 6px 0 0;
   }
 }

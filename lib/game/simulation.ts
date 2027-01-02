@@ -110,7 +110,6 @@ export class Simulation {
     this.windTime += dt;
     result.collision = this.encounters.update(
       this.planet,
-      this.camera,
       this.car,
       r,
       dt,
@@ -140,6 +139,6 @@ export class Simulation {
   /** Keep the scene alive before the run starts. */
   idle(frame: number) {
     this.windTime += frame;
-    this.encounters.update(this.planet, this.camera, this.car, this.round, 0);
+    this.encounters.update(this.planet, this.car, this.round, 0);
   }
 }

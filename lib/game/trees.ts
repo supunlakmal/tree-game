@@ -17,10 +17,10 @@ export type Tree =
   | "fan";
 
 const up = new THREE.Vector3(0, 0, 1);
-const at = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
+export const at = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
 
 /** A colour, brighter than white when `gain` is large enough to glow. */
-const ink = (hex: number, gain = 1) => new THREE.Color(hex).multiplyScalar(gain);
+export const ink = (hex: number, gain = 1) => new THREE.Color(hex).multiplyScalar(gain);
 type Ink = THREE.Color | ((p: THREE.Vector3) => THREE.Color);
 
 /** Soft light from a middle point, as on something round and bushy. */
@@ -36,7 +36,7 @@ function soften(part: THREE.BufferGeometry, center: THREE.Vector3, rise = 0) {
   return part;
 }
 
-function colored(geometry: THREE.BufferGeometry, color: Ink, flat = false) {
+export function colored(geometry: THREE.BufferGeometry, color: Ink, flat = false) {
   const part = geometry.index ? geometry.toNonIndexed() : geometry;
   if (part !== geometry) geometry.dispose();
   for (const name of Object.keys(part.attributes))
@@ -89,7 +89,7 @@ function limb(
     );
 }
 
-function merge(parts: THREE.BufferGeometry[]) {
+export function merge(parts: THREE.BufferGeometry[]) {
   const tree = mergeGeometries(parts)!;
   parts.forEach((part) => part.dispose());
   return tree;

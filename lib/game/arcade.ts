@@ -81,6 +81,8 @@ export const cars = [
 export const paints = ["#9aa7b8", "#ff3b22", "#00e7f7", "#ffb31b", "#ba75ff"];
 export const powers = ["Nitro", "Magnet", "Shield", "Blast", "Ramp"] as const;
 export type Power = (typeof powers)[number];
+export const isPower = (name: string): name is Power =>
+  (powers as readonly string[]).includes(name);
 export const defaultProfile = {
   coins: 0,
   world: 0,

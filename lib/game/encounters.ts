@@ -3,37 +3,10 @@ import { Round, powers, Power } from "./arcade";
 import { PLANET_RADIUS as R } from "./config";
 import { BOSS, PATROL_SPEED_STEP } from "./levels";
 import { settled } from "./settled";
-import { paintTexture } from "./texture";
 import type { Car } from "./car";
 import { createCoupe, createWheel } from "./coupe";
 
 const up = new THREE.Vector3(0, 0, 1);
-const colors = [0x28ecff, 0xf86aff, 0x50ffaa, 0xff5535, 0xffbc27];
-
-function pickup(index: number) {
-  const color = "#" + colors[index].toString(16);
-  const map = paintTexture(128, 128, (c) => {
-  c.fillStyle = "#070d21";
-  c.strokeStyle = color;
-  c.lineWidth = 9;
-  c.beginPath();
-  c.arc(64, 64, 58, 0, Math.PI * 2);
-  c.fill();
-  c.stroke();
-  c.fillStyle = color;
-  c.textAlign = "center";
-  c.font = "bold 69px Arial";
-  c.fillText(["»", "∩", "⬟", "✹", "↑"][index], 64, 71);
-  c.font = "bold 21px Arial";
-  c.fillText(powers[index].toUpperCase(), 64, 97);
-  });
-  if (map) map.colorSpace = THREE.SRGBColorSpace;
-  return new THREE.Mesh(
-    new THREE.PlaneGeometry(17, 17),
-    new THREE.MeshBasicMaterial({ map, transparent: true, depthWrite: false }),
-  );
-}
-
 function patrol(paint = 0x0b0e14) {
   const { group, lamps } = createCoupe({ paint, police: true });
   lamps.color.setScalar(2.2);
@@ -78,7 +51,8 @@ function phantom() {
 }
 
 export class Encounters extends THREE.Group {
-  private driver = new THREE.Vector3();
+  /** Where the car is, in planet space. */
+  readonly driver = new THREE.Vector3();
   private ahead = new THREE.Vector3();
   private side = new THREE.Vector3();
   private patrolSide = new THREE.Vector3();
@@ -86,9 +60,10 @@ export class Encounters extends THREE.Group {
   private normal = new THREE.Vector3();
   private direction = new THREE.Vector3();
   private basis = new THREE.Matrix4();
-  private tokens = powers.map((kind, index) => ({
+  /** Places only. What they look like is up to PowerUps. */
+  readonly tokens = powers.map((kind) => ({
     kind,
-    mesh: pickup(index),
+    mesh: new THREE.Object3D(),
     ready: 0,
     placed: false,
   }));
@@ -302,7 +277,6 @@ export class Encounters extends THREE.Group {
 
   update(
     planet: THREE.Group,
-    camera: THREE.Camera,
     car: Car,
     round: Round,
     dt: number,
@@ -346,7 +320,6 @@ export class Encounters extends THREE.Group {
         );
         token.placed = true;
       }
-      mesh.quaternion.copy(this.inverse).multiply(camera.quaternion);
       mesh.position.setLength(R + 11 + 1.6 * Math.sin(round.elapsed * 3 + i));
       const reach = round.magnet > round.elapsed ? 52 : 20;
       if (dt && mesh.position.distanceToSquared(this.driver) < reach ** 2) {

@@ -245,6 +245,9 @@ export class PortalPass extends RenderPass {
   /** Draws everything once, so the first portal does not stall the game. */
   warm(renderer: THREE.WebGLRenderer, target: THREE.WebGLRenderTarget) {
     const { group, picture } = this.portal;
+    renderer.setRenderTarget(target);
+    // Also what is hidden for now, like the effects of the power-ups.
+    renderer.compile(this.world, this.eye);
     renderer.setRenderTarget(picture);
     renderer.render(this.world, this.eye);
     group.visible = true;

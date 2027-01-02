@@ -13,6 +13,7 @@ import { stormAt } from "./worldRules";
 import { Backdrop } from "./backdrop";
 import { Portal, PortalPass } from "./portal";
 import { sceneAt, scenes } from "./scenes";
+import { PowerEffects, PowerUps } from "./powerups";
 import { Sharpness } from "./sharpness";
 import { Scenery, createLens } from "./visuals";
 
@@ -42,6 +43,8 @@ export class GameEngine {
   private bloom!: UnrealBloomPass;
   private lens!: ReturnType<typeof createLens>;
   private scenery!: Scenery;
+  private powerUps!: PowerUps;
+  private effects!: PowerEffects;
   private readonly clock = new THREE.Clock();
   private readonly dustSystem = new DustParticleSystem(220);
   private readonly sim: Simulation;
@@ -352,6 +355,10 @@ export class GameEngine {
     const { world } = this.options.profile;
     this.scenery = new Scenery(world, palms.positions, this.phone);
     planet.add(this.scenery);
+    this.powerUps = new PowerUps(this.encounters.tokens, this.reduce);
+    planet.add(this.powerUps);
+    this.effects = new PowerEffects(this.phone, this.reduce);
+    this.car.add(this.effects);
     this.backdrop = new Backdrop(
       this.scene,
       this.renderer,
@@ -459,6 +466,13 @@ export class GameEngine {
     );
     this.car.animate(frame);
     this.scenery.update(frame, this.car, this.sim.planet);
+    this.powerUps.update(frame, this.encounters.driver);
+    this.effects.update(
+      frame,
+      this.car,
+      this.round,
+      this.dustSystem.points.material.uniforms.uColor.value,
+    );
     const speed = this.car.speed / this.car.maxSpeed;
     const throttle =
       speed < 0
@@ -578,6 +592,8 @@ export class GameEngine {
     for (const cue of this.round.cues.splice(0)) {
       this.audio.cue(cue);
       this.vibrate(cue.kind);
+      if (cue.kind === "pickup") this.effects.collect(cue.power);
+      if (cue.kind === "wreck" || cue.kind === "boss") this.effects.strike();
       if (cue.kind === "bust" || cue.kind === "burn") {
         this.shake = 4;
         this.split = 0.022;

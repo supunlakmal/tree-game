@@ -25,7 +25,8 @@ export class Car extends THREE.Object3D {
   maxSpeed = 3;
   boost = false;
   jumpHeight = 0;
-  private jets = new THREE.Group();
+  /** Nitro is burning. */
+  thrust = false;
   get drifting() {
     const sliding = this.ice && Math.abs(this.angle - this.travel) > 0.2;
     return (
@@ -78,29 +79,6 @@ export class Car extends THREE.Object3D {
 
     this.createBody();
     this.createWheels();
-    const flame = new THREE.MeshBasicMaterial({
-      color: new THREE.Color(0.25, 1.7, 2.6),
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-      transparent: true,
-      opacity: 0.6,
-    });
-    for (const y of [-3.7, 3.7]) {
-      const jet = new THREE.Mesh(new THREE.ConeGeometry(0.62, 6, 10), flame);
-      jet.rotation.z = Math.PI / 2;
-      jet.position.set(-15, y, -1.8);
-      const core = new THREE.Mesh(
-        new THREE.ConeGeometry(0.34, 3.6, 8),
-        new THREE.MeshBasicMaterial({
-          color: new THREE.Color(1.8, 2.8, 3),
-        }),
-      );
-      core.rotation.z = Math.PI / 2;
-      core.position.set(-13.5, y, -1.8);
-      this.jets.add(jet, core);
-    }
-    this.jets.visible = false;
-    this.add(this.jets);
     this.createLights();
 
     this.position.set(0, 0, PLANET_RADIUS + CAR_SURFACE_OFFSET);
@@ -186,11 +164,8 @@ export class Car extends THREE.Object3D {
     }
 
     this.position.z = PLANET_RADIUS + CAR_SURFACE_OFFSET + this.jumpHeight;
-    this.jets.visible = this.boost && !!(keyState[38] || keyState[87]);
-    if (this.boost) {
-      this.jets.scale.x = 0.95 + Math.random() * 0.12;
-      if (keyState[38] || keyState[87]) this.speed += 0.18 * deltaFactor;
-    }
+    this.thrust = this.boost && !!(keyState[38] || keyState[87]);
+    if (this.thrust) this.speed += 0.18 * deltaFactor;
     this.speed =
       THREE.MathUtils.clamp(
         this.speed,

@@ -1,5 +1,7 @@
 import type { Hud } from "@/lib/game/arcade";
 import { GAME_DURATION_SECONDS } from "@/lib/game/config";
+import { isPower } from "@/lib/game/arcade";
+import { PowerIcon } from "./PowerIcon";
 import { Ticker } from "./Ticker";
 import { Tips } from "./Tips";
 import { levelAt } from "@/lib/game/levels";
@@ -32,6 +34,8 @@ export function RaceHud({
   const progress = hud?.progress ?? 0;
   const boss = goal.kind === "boss";
   const boosting = !!hud?.buffs.some((buff) => buff.name === "Nitro");
+  const named = hud?.tone === "pickup" ? hud.message.replace("!", "") : "";
+  const picked = isPower(named) ? named : undefined;
   return (
     <>
       {!!hud?.storm && (
@@ -143,22 +147,54 @@ export function RaceHud({
             </div>
           )}
           {hud.cops > 0 && <strong>Patrol ×{hud.cops}</strong>}
-          {hud.buffs.map((buff) => (
-            <div
-              key={buff.name}
-              className={"gauge gauge--" + buff.name.toLowerCase()}
-            >
-              <b>{buff.name}</b>
-              <span>{buff.seconds}s</span>
-              <i style={{ transform: "scaleX(" + buff.left + ")" }} />
-            </div>
-          ))}
         </div>
       )}
+      <div className="badges">
+        {(["Nitro", "Shield", "Magnet"] as const).map((power) => {
+          // Always here, so a badge can also slide out.
+          const buff = hud?.buffs.find(({ name }) => name === power);
+          return (
+            <div
+              key={power}
+              className={
+                "badge power--" +
+                power.toLowerCase() +
+                (buff ? " badge--on" : "") +
+                (buff && buff.seconds <= 2 ? " badge--ending" : "")
+              }
+              aria-hidden={!buff}
+            >
+              <svg viewBox="0 0 48 48" aria-hidden>
+                <circle cx="24" cy="24" r="21" />
+                <circle
+                  cx="24"
+                  cy="24"
+                  r="21"
+                  pathLength="100"
+                  strokeDasharray={(buff?.left ?? 0) * 100 + " 100"}
+                />
+              </svg>
+              <PowerIcon power={power} />
+              <span>
+                <small>{power}</small>
+                <b>{buff?.seconds ?? 0}s</b>
+              </span>
+            </div>
+          );
+        })}
+      </div>
       {hud && !replay && <Tips hud={hud} />}
       {hud?.message && (
-        <div className={"point point--" + hud.tone} key={hud.event}>
-          {hud.message}
+        <div
+          className={
+            "point point--" +
+            hud.tone +
+            (picked ? " power--" + picked.toLowerCase() : "")
+          }
+          key={hud.event}
+        >
+          {picked && <PowerIcon power={picked} />}
+          {picked ?? hud.message}
         </div>
       )}
       <div className={boosting ? "speedo speedo--boost" : "speedo"}>
